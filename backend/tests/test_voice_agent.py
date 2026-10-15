@@ -11,8 +11,12 @@ async def test_voice_simulator_websocket(db):
         yield db
     app.dependency_overrides[get_db] = override_get_db
     
-    # We use TestClient for websocket testing
     client = TestClient(app)
+    
+    from app.models import User, UserRole
+    # Add dummy user for foreign key constraints
+    await db.execute(User.__table__.insert().values(id=1, email="testelder@oldybuddy.internal", hashed_password="pw", role=UserRole.ELDER))
+    await db.commit()
     
     with client.websocket_connect("/api/v1/voice/ws?elder_id=1") as websocket:
         # AI Greeting

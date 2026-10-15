@@ -1,27 +1,45 @@
-import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
+import time
+import os
 
-from app.database import settings, init_db, get_db
-from app.api import api_router
+from app.database import settings, get_db, init_db
+# pratham used api_router, main used router. Let's import it as api_router
+from app.api import router as api_router
+
+import asyncio
+from app.worker import notification_worker
+
+worker_task = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize DB tables on startup
+    global worker_task
     await init_db()
-    yield
+    worker_task = asyncio.create_task(notification_worker())
+    try:
+        yield
+    finally:
+        if worker_task:
+            worker_task.cancel()
+            try:
+                await worker_task
+            except (asyncio.CancelledError, Exception):
+                pass
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    openapi_url=f"{settings.API_V1_STR}/openapi.json",
+    docs_url="/docs" if settings.DEBUG else None,
+    redoc_url=None,
+    openapi_url=f"{settings.API_V1_STR}/openapi.json" if hasattr(settings, "API_V1_STR") else "/openapi.json",
     lifespan=lifespan,
 )
 
-# Enable CORS
-allow_origins = ["*"] if getattr(settings, "DEBUG", True) else [os.environ.get("FRONTEND_URL", "https://oldybuddy.com")]
+# Stricter CORS for production
+allow_origins = ["*"] if getattr(settings, 'DEBUG', False) else [os.environ.get("FRONTEND_URL", "https://oldybuddy.com")]
 
 app.add_middleware(
     CORSMiddleware,
@@ -31,21 +49,23 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(api_router, prefix=settings.API_V1_STR)
+if hasattr(settings, "API_V1_STR"):
+    app.include_router(api_router, prefix=settings.API_V1_STR)
 app.include_router(api_router, prefix="/api")
-
-@app.get("/")
-async def root():
-    return {"message": "Welcome to Oldy Buddy API", "docs": "/docs"}
+app.include_router(api_router)
 
 @app.get("/healthz")
 def healthz():
-    return {"status": "ok"}
+    return {"status": "ok", "service": "Oldy Buddy Backend"}
 
 @app.get("/readyz")
 async def readyz(db: AsyncSession = Depends(get_db)):
     try:
         await db.execute(text("SELECT 1"))
         return {"status": "ready", "db": "ok"}
-    except Exception:
+    except Exception as e:
         raise HTTPException(status_code=503, detail="Service Unavailable")
+
+@app.get("/")
+async def root():
+    return {"message": "Welcome to Oldy Buddy API", "docs": "/docs"}

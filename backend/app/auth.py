@@ -112,19 +112,15 @@ async def verify_elder_access(
         return True
     if current_user.role == UserRole.ELDER and current_user.id == elder_id:
         return True
-
+    
     result = await db.execute(
         select(UserRelationship).where(
             UserRelationship.elder_id == elder_id,
             UserRelationship.caregiver_id == current_user.id,
         )
     )
-    rel = result.scalar_one_or_none()
-    if not rel:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to access this elder's data",
-        )
+    if not result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Elder not found or not authorized")
     return True
 
 async def has_consent(db: AsyncSession, elder_id: int, kind: str) -> bool:

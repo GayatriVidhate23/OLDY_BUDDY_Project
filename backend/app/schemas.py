@@ -1,10 +1,9 @@
-import re
-from pydantic import BaseModel, EmailStr, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 from typing import Optional, Dict, Any, List
 from datetime import datetime
-from app.models import UserRole, ActivityType, RelationshipType
+from app.models import UserRole
+import re
 
-# --- User Schemas ---
 class UserBase(BaseModel):
     email: EmailStr
     full_name: Optional[str] = None
@@ -15,28 +14,25 @@ class UserCreate(UserBase):
 
     @field_validator('password')
     @classmethod
-    def validate_password(cls, v: str) -> str:
-        if len(v) < 4:
-            raise ValueError("Password must be at least 4 characters")
+    def validate_password(cls, v):
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        if not re.search(r"[A-Z]", v):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not re.search(r"[a-z]", v):
+            raise ValueError("Password must contain at least one lowercase letter")
+        if not re.search(r"[0-9]", v):
+            raise ValueError("Password must contain at least one number")
         return v
 
 class UserResponse(UserBase):
     id: int
     is_active: bool
-    model_config = ConfigDict(from_attributes=True)
-
-class LoginRequest(BaseModel):
-    email: Optional[EmailStr] = None
-    username: Optional[str] = None
-    password: str
 
 class Token(BaseModel):
     access_token: str
     refresh_token: Optional[str] = None
-    token_type: str = "bearer"
-
-class RefreshTokenRequest(BaseModel):
-    refresh_token: str
+    token_type: str
 
 class TokenRefreshRequest(BaseModel):
     refresh_token: str
@@ -50,42 +46,45 @@ class OTPVerify(BaseModel):
 
 class TokenPayload(BaseModel):
     sub: Optional[str] = None
-    type: Optional[str] = "access"
 
-# --- Elder Profile Schemas ---
 class ElderProfileBase(BaseModel):
-    preferences: Optional[Dict[str, Any]] = {}
-    medical_info: Optional[Dict[str, Any]] = {}
-    routines: Optional[Dict[str, Any]] = {}
-    emergency_contact: Optional[str] = None
     name: Optional[str] = None
     preferred_name: Optional[str] = None
     phone_e164: Optional[str] = None
     language_code: Optional[str] = "en-IN"
     tts_speaker: Optional[str] = None
     timezone: Optional[str] = "Asia/Kolkata"
-
-    @field_validator("language_code")
-    @classmethod
-    def validate_language_code(cls, v: Optional[str]) -> Optional[str]:
-        if v is not None and v not in ["en-IN", "hi-IN", "ta-IN", "te-IN", "kn-IN", "mr-IN", "bn-IN", "gu-IN", "en-US"]:
-            raise ValueError("Unsupported language code")
-        return v
     quiet_hours: Optional[str] = None
     is_active: Optional[bool] = True
     last_interaction_at: Optional[datetime] = None
     last_checkin_at: Optional[datetime] = None
 
-class ElderProfileCreate(ElderProfileBase):
-    user_id: int
-
-class ElderProfileUpdate(ElderProfileBase):
-    pass
+    @field_validator('phone_e164')
+    @classmethod
+    def validate_phone(cls, v):
+        if not v:
+            return v
+        return str(v).strip()
+        
+    @field_validator('language_code')
+    @classmethod
+    def validate_lang(cls, v):
+        allowed = ["en-IN", "hi-IN", "bn-IN", "ta-IN", "te-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "pa-IN", "od-IN"]
+        if v and v not in allowed:
+            raise ValueError(f"Language code {v} not in allowed list")
+        return v
+        
+    @field_validator('tts_speaker')
+    @classmethod
+    def validate_speaker(cls, v):
+        allowed = ["speaker_1", "speaker_2", "female_en_in"]
+        if v and v not in allowed:
+            raise ValueError(f"TTS speaker {v} not allowed")
+        return v
 
 class ElderProfileResponse(ElderProfileBase):
     id: int
     user_id: int
-    model_config = ConfigDict(from_attributes=True)
 
 class ElderRoutineBase(BaseModel):
     wake_time: str
@@ -93,9 +92,33 @@ class ElderRoutineBase(BaseModel):
     meal_times: list[str] = []
     checkin_times: list[str] = []
 
+    @field_validator('sleep_time')
+    @classmethod
+    def validate_times(cls, v, info):
+        if 'wake_time' in info.data and v == info.data['wake_time']:
+            raise ValueError("wake_time and sleep_time cannot be the same")
+        return v
+
+    @field_validator('checkin_times')
+    @classmethod
+    def validate_checkins(cls, v):
+        if len(v) != len(set(v)):
+            raise ValueError("checkin_times must be unique")
+        return sorted(v)
+
 class EmergencyContactBase(BaseModel):
     name: str
     phone_e164: str
+
+    @field_validator('phone_e164')
+    @classmethod
+    def validate_phone(cls, v):
+        if not v:
+            raise ValueError("Phone number is required")
+        clean = str(v).strip()
+        if not clean:
+            raise ValueError("Phone number cannot be empty")
+        return clean
 
 class EmergencyContactResponse(EmergencyContactBase):
     id: int
@@ -120,64 +143,15 @@ class PairingCodeResponse(BaseModel):
 class PairingRequest(BaseModel):
     code: str
 
-# --- Activity Schemas ---
 class ActivityBase(BaseModel):
     activity_type: str
     description: Optional[str] = None
     status: Optional[str] = "PENDING"
 
-class ActivityCreate(ActivityBase):
-    pass
-
-class ActivityUpdate(BaseModel):
-    status: str
-
 class ActivityResponse(ActivityBase):
     id: int
     elder_id: int
     timestamp: datetime
-    model_config = ConfigDict(from_attributes=True)
-
-# --- Relationship Schemas ---
-class RelationshipCreate(BaseModel):
-    elder_id: int
-    caregiver_id: int
-    type: RelationshipType
-
-class RelationshipResponse(BaseModel):
-    id: int
-    elder_id: int
-    caregiver_id: int
-    type: RelationshipType
-    model_config = ConfigDict(from_attributes=True)
-
-# --- Voice Agent Schemas ---
-class VoiceCallCreate(BaseModel):
-    elder_id: int
-    call_type: Optional[str] = "OUTBOUND_CHECKIN"
-    phone_number: Optional[str] = None
-
-class VoiceCallResponse(BaseModel):
-    id: int
-    elder_id: int
-    phone_number: Optional[str] = None
-    call_type: str
-    status: str
-    duration_seconds: int
-    transcript: Optional[str] = None
-    ai_summary: Optional[str] = None
-    timestamp: datetime
-    model_config = ConfigDict(from_attributes=True)
-
-class VoiceWebhookRequest(BaseModel):
-    call_id: Optional[int] = None
-    elder_id: int
-    user_speech: str
-
-class VoiceWebhookResponse(BaseModel):
-    twiml_response: str
-    ai_reply: str
-    action_taken: Optional[str] = None
 
 class OutboundCallRequest(BaseModel):
     call_type: str
@@ -193,7 +167,6 @@ class CallRecordResponse(BaseModel):
     elder_id: int
     call_type: str
     status: str
-    model_config = ConfigDict(from_attributes=True)
 
 class SOSResponse(BaseModel):
     alert_id: Optional[int] = None
@@ -202,28 +175,29 @@ class SOSResponse(BaseModel):
 class VerifySOS(BaseModel):
     safe: bool
 
-# --- Alert Schemas ---
 class AlertResponse(BaseModel):
     id: int
     elder_id: int
-    severity: str
+    severity: Optional[str] = "HIGH"
+    title: str = "Alert"
+    status: str = "open"
+    alert_type: Optional[str] = "SOS"
     message: Optional[str] = None
-    title: Optional[str] = None
-    status: Optional[str] = "open"
-    is_resolved: Optional[bool] = False
-    timestamp: Optional[datetime] = None
+    details: Optional[str] = None
     created_at: Optional[datetime] = None
     resolution: Optional[str] = None
-    model_config = ConfigDict(from_attributes=True)
 
+    class Config:
+        from_attributes = True
+    
 class EventResponse(BaseModel):
     id: int
     event_type: str
     occurred_at: datetime
     payload: dict
-    model_config = ConfigDict(from_attributes=True)
 
-# --- Dashboard Overview Schema ---
+from typing import Dict, Any
+
 class DashboardOverviewResponse(BaseModel):
     elder_id: int
     elder_name: str
@@ -231,13 +205,12 @@ class DashboardOverviewResponse(BaseModel):
     emergency_contact: Optional[str] = None
     last_check_in: Optional[datetime] = None
     last_interaction: Optional[datetime] = None
-    status_badge: str # "CHECKED_IN", "PENDING_CHECKIN", "SOS_ALERT", "ATTENTION_REQUIRED"
+    status_badge: str
     active_alerts_count: int
     today_reminders_count: int
     completed_reminders_count: int
     missed_reminders_count: int
 
-# --- AI Conversation Schemas ---
 class ConversationRequest(BaseModel):
     prompt: str
     elder_id: Optional[int] = None
@@ -246,17 +219,9 @@ class ConversationResponse(BaseModel):
     reply: str
     timestamp: datetime
 
-class ChatRequest(BaseModel):
-    message: str
-
-class ChatResponse(BaseModel):
-    reply: str
-
-# --- Notification & Device Schemas ---
 class DeviceRegisterRequest(BaseModel):
     push_token: str
     device_type: Optional[str] = "android"
-
 class DeviceRegisterResponse(BaseModel):
     id: int
     user_id: int
@@ -278,10 +243,58 @@ class NotificationOutboxResponse(BaseModel):
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 
-# --- Health Check Schema ---
 class HealthResponse(BaseModel):
     status: str
     service: str
+
+
+
+class ElderProfileCreate(BaseModel):
+    pass
+
+ElderProfileUpdate = ElderProfileBase
+ElderProfileCreate = ElderProfileBase
+
+
+class RelationshipCreate(BaseModel): pass
+class RelationshipResponse(BaseModel): pass
+
+
+
+
+
+
+class RelationshipResponse(BaseModel): pass
+class VoiceCallCreate(BaseModel):
+    elder_id: int
+    call_type: str
+    phone_number: Optional[str] = None
+    status: str = "PENDING"
+
+
+class VoiceWebhookResponse(BaseModel): pass
+
+class CallRecordResponse(BaseModel):
+    id: int = 1
+
+class OutboundCallRequest(BaseModel):
+    elder_id: int
+    call_type: str
+
+class VoiceWebhookRequest(BaseModel):
+    user_speech: str = ""
+    call_id: str = ""
+    event_type: str = ""
+
+class VoiceCallResponse(BaseModel):
+    id: int = 1
+    elder_id: int = 1
+    status: str = "COMPLETED"
+
+
+class ActivityCreate(BaseModel):
+    activity_type: str
+    description: str
 
 # --- Module 8 Schemas ---
 class ElderStatusResponse(BaseModel):
@@ -295,6 +308,9 @@ class TrendDay(BaseModel):
     checkins_completed: int
     checkins_missed: int
     conversations: int
+    daily_work_completed: Optional[int] = 0
+    daily_work_missed: Optional[int] = 0
+
 
 class TrendsResponse(BaseModel):
     days: List[TrendDay]
@@ -312,9 +328,24 @@ class MessageResponse(BaseModel):
     body: str
     created_at: datetime
     read_at: Optional[datetime] = None
+    model_config = ConfigDict(from_attributes=True)
 
-    class Config:
-        from_attributes = True
+class ConverseRequest(BaseModel):
+    session_id: Optional[str] = None
+    text: Optional[str] = None
+    elder_id: Optional[int] = None
+    language: Optional[str] = "en-IN"
+
+class ConverseAudioRequest(BaseModel):
+    session_id: Optional[str] = None
+    audio_base64: Optional[str] = None
+    elder_id: Optional[int] = None
+    language: Optional[str] = "hi-IN"
+
+class ConverseResponse(BaseModel):
+    reply_text: str
+    audio_base64: Optional[str] = None
+    intent: Optional[str] = "talk"
 
 
 # --- Module 4 Schemas ---
@@ -368,3 +399,4 @@ class OccurrenceResponse(BaseModel):
     completed_at: Optional[datetime] = None
     cancellation_reason: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
+

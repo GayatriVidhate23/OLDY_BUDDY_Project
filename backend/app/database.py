@@ -7,14 +7,14 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "Oldy Buddy API"
     API_V1_STR: str = "/api/v1"
     SECRET_KEY: str = os.environ.get("SECRET_KEY", "oldy-buddy-super-secret-key-change-in-production")
-    JWT_SECRET_KEY: str = os.environ.get("JWT_SECRET_KEY", "oldy-buddy-super-secret-key-change-in-production")
+    JWT_SECRET_KEY: str = os.environ.get("JWT_SECRET_KEY", "")
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 30  # 30 days
-    DATABASE_URL: str = os.environ.get("DATABASE_URL", "sqlite+aiosqlite:///./oldy_buddy.db")
+    DATABASE_URL: str = os.environ.get("DATABASE_URL", "sqlite+aiosqlite:///./test.db")
+    DEBUG: bool = True
+    OTP_SECRET: str = os.environ.get("OTP_SECRET", "")
     REDIS_URL: str = "redis://localhost:6379/0"
-    DEBUG: bool = False
-    OTP_SECRET: str = os.environ.get("OTP_SECRET", "oldy-buddy-otp-secret")
 
     model_config = SettingsConfigDict(env_file=".env", extra="allow")
 

@@ -13,13 +13,18 @@ async def seed():
         await conn.run_sync(Base.metadata.create_all)
 
     async with AsyncSessionLocal() as db:
-        # Create Elder
-        elder = User(email="sunita@oldybuddy.com", hashed_password=get_password_hash("elder"), full_name="Sunita Sharma", role=UserRole.ELDER)
-        db.add(elder)
-        await db.commit()
-        await db.refresh(elder)
+        from sqlalchemy import select
+        res_e = await db.execute(select(User).where(User.email == "sunita@oldybuddy.com"))
+        elder = res_e.scalar_one_or_none()
+        if not elder:
+            elder = User(email="sunita@oldybuddy.com", hashed_password=get_password_hash("elder"), full_name="Sunita Sharma", role=UserRole.ELDER)
+            db.add(elder)
+            await db.commit()
+            await db.refresh(elder)
 
-        # Create Profile
+        # Create or update Profile
+        res_p = await db.execute(select(ElderProfile).where(ElderProfile.user_id == elder.id))
+        profile = res_p.scalar_one_or_none()
         profile_data = {
             "age": 72,
             "location": "Nagpur, Maharashtra",
@@ -27,7 +32,7 @@ async def seed():
             "routine": {
                 "Morning wake-up": "7:00 AM",
                 "Breakfast": "8:00 AM",
-                "Lunch": "1:00 PM",
+                "Daily Evening Walk": "4:00 PM",
                 "Dinner": "8:00 PM",
                 "Sleep": "10:00 PM"
             },
@@ -47,36 +52,52 @@ async def seed():
                 "Water": "5 / 8 glasses"
             }
         }
-        
-        profile = ElderProfile(user_id=elder.id, preferences=profile_data, emergency_contact="Anjali Sharma (Daughter)")
-        db.add(profile)
+        if not profile:
+            profile = ElderProfile(user_id=elder.id, preferences=profile_data, emergency_contact="Anjali Sharma (Daughter)")
+            db.add(profile)
+        else:
+            profile.preferences = profile_data
 
-        # Create Caregiver
-        caregiver = User(email="anjali@example.com", hashed_password=get_password_hash("pass"), full_name="Anjali Sharma", role=UserRole.CAREGIVER)
-        db.add(caregiver)
-        await db.commit()
-        await db.refresh(caregiver)
+        # Caregiver
+        res_c = await db.execute(select(User).where(User.email == "anjali@example.com"))
+        caregiver = res_c.scalar_one_or_none()
+        if not caregiver:
+            caregiver = User(email="anjali@example.com", hashed_password=get_password_hash("pass"), full_name="Anjali Sharma", role=UserRole.CAREGIVER)
+            db.add(caregiver)
+            await db.commit()
+            await db.refresh(caregiver)
 
-        # Create Relationship
-        rel = UserRelationship(elder_id=elder.id, caregiver_id=caregiver.id, type=RelationshipType.CAREGIVER)
-        db.add(rel)
+        # Relationship
+        res_r = await db.execute(select(UserRelationship).where(UserRelationship.elder_id == elder.id, UserRelationship.caregiver_id == caregiver.id))
+        if not res_r.scalar_one_or_none():
+            rel = UserRelationship(elder_id=elder.id, caregiver_id=caregiver.id, type=RelationshipType.CAREGIVER)
+            db.add(rel)
+            await db.commit()
 
-        # Add Activities for Timeline
+        # Add Activities for Timeline and Daily Work Trends
         now = datetime.datetime.now(datetime.timezone.utc)
         
         timeline = [
             ("ACTIVITY", "Night medication acknowledged", "COMPLETED", now - datetime.timedelta(hours=20)),
-            ("ACTIVITY", "Morning conversation", "COMPLETED", now - datetime.timedelta(hours=4)),
-            ("REMINDER", "Breakfast reminder completed", "COMPLETED", now - datetime.timedelta(hours=3, minutes=15)),
-            ("REMINDER", "Morning medication acknowledged", "COMPLETED", now - datetime.timedelta(hours=2, minutes=45)),
+            ("ROUTINE", "Morning Walk & Yoga — 7:00 AM", "COMPLETED", now - datetime.timedelta(hours=5)),
+            ("REMINDER", "Morning medication — 8:30 AM", "COMPLETED", now - datetime.timedelta(hours=4)),
             ("CHECK_IN", "Voice check-in completed", "COMPLETED", now - datetime.timedelta(hours=2)),
-            ("CHECK_IN", "Afternoon check-in pending", "PENDING", now)
+            ("WALK", "Daily Evening Walk — 4:00 PM", "PENDING", now),
+            ("ROUTINE", "Evening Tea & Rest — 5:30 PM", "PENDING", now + datetime.timedelta(hours=1)),
+            ("REMINDER", "Night medication — 8:30 PM", "PENDING", now + datetime.timedelta(hours=4)),
         ]
 
         for act_type, desc, status, ts in timeline:
             act = Activity(elder_id=elder.id, activity_type=act_type, description=desc, status=status)
             act.timestamp = ts # Override for realistic timeline
             db.add(act)
+
+        # Add initial Family Messages
+        from app.models import Message
+        msg1 = Message(elder_id=elder.id, sender_user_id=elder.id, sender_role="ELDER", kind="text", body="Namaste Anjali beta, I am feeling good today.", created_at=now - datetime.timedelta(hours=3))
+        msg2 = Message(elder_id=elder.id, sender_user_id=caregiver.id, sender_role="CAREGIVER", kind="text", body="Good morning Mom! Please don't forget your 4:00 PM walk today. ❤️", created_at=now - datetime.timedelta(hours=2))
+        msg3 = Message(elder_id=elder.id, sender_user_id=elder.id, sender_role="ELDER", kind="text", body="Yes, I will definitely go for the walk at 4 PM.", created_at=now - datetime.timedelta(hours=1))
+        db.add_all([msg1, msg2, msg3])
 
         await db.commit()
         print("Database seeded with realistic demo data for Sunita and Anjali.")

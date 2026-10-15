@@ -127,7 +127,7 @@ async def entrypoint(ctx: JobContext):
     await session.generate_reply(
         instructions=(
             "Say exactly this in Hindi/Hinglish: "
-            "Namaste! Main Oldy Buddy hoon. Aaj main aapki kya madad kar sakta hoon?"
+            "Hello! My name is Oldy Buddy. Main aapka pyara dost hoon. Aaj main aapki kya madad kar sakta hoon?"
         )
     )
 

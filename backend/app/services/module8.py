@@ -58,7 +58,9 @@ async def get_elder_trends(db: AsyncSession, elder_id: int, days: int) -> Trends
             "reminders_missed": 0,
             "checkins_completed": 0,
             "checkins_missed": 0,
-            "conversations": 0
+            "conversations": 0,
+            "daily_work_completed": 0,
+            "daily_work_missed": 0,
         }
         
     for a in activities:
@@ -76,6 +78,11 @@ async def get_elder_trends(db: AsyncSession, elder_id: int, days: int) -> Trends
                     trends_dict[d_str]["checkins_missed"] += 1
             elif a.activity_type == "CONVERSATION":
                 trends_dict[d_str]["conversations"] += 1
+            elif a.activity_type in ["ROUTINE", "WALK", "DAILY_WORK", "ACTIVITY"]:
+                if a.status == "COMPLETED":
+                    trends_dict[d_str]["daily_work_completed"] += 1
+                elif a.status in ["MISSED", "NOT_GONE"]:
+                    trends_dict[d_str]["daily_work_missed"] += 1
                 
     trend_days = [
         TrendDay(
@@ -84,7 +91,9 @@ async def get_elder_trends(db: AsyncSession, elder_id: int, days: int) -> Trends
             reminders_missed=stats["reminders_missed"],
             checkins_completed=stats["checkins_completed"],
             checkins_missed=stats["checkins_missed"],
-            conversations=stats["conversations"]
+            conversations=stats["conversations"],
+            daily_work_completed=stats.get("daily_work_completed", 0),
+            daily_work_missed=stats.get("daily_work_missed", 0),
         ) for d_str, stats in trends_dict.items()
     ]
     trend_days.sort(key=lambda x: x.date)
