@@ -86,3 +86,21 @@ cd backend
 $env:JWT_SECRET_KEY="oldy-buddy-test-secret-key-2026-very-long-random-value"
 python -m pytest -v
 ```
+
+---
+
+## 📱 Mobile Application (One Android APK)
+
+Oldy Buddy includes a unified mobile app with role-based experiences for **Elder** and **Caregiver**:
+
+### APK Location
+* **Built APK:** `OldyBuddy.apk` (and `mobile-app/build/OldyBuddy.apk`)
+* **Size:** ~218 MB
+
+### Quick Start
+```bash
+cd mobile-app
+npm install
+npx expo start -g --host lan
+```
+See [mobile-app/README.md](file:///c:/Users/gayat/Documents/OLDY_BUDDY_Project/mobile-app/README.md) for full mobile documentation and build instructions.

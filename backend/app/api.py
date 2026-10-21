@@ -9,7 +9,7 @@ from app.schemas import UserCreate, UserResponse, Token, TokenRefreshRequest, OT
 from app.auth import get_current_active_user, verify_elder_access, verify_password, create_access_token, create_refresh_token, get_current_user, verify_elder_access, get_password_hash
 from app.services import create_user, get_profile, create_activity
 from jose import jwt, JWTError
-from typing import List
+from typing import List, Optional, Dict, Any
 
 router = APIRouter()
 
@@ -79,14 +79,15 @@ async def refresh_token_endpoint(req: TokenRefreshRequest, db: AsyncSession = De
     return {"access_token": access_token, "refresh_token": new_refresh, "token_type": "bearer"}
 
 @router.post("/auth/logout")
-async def logout(req: TokenRefreshRequest, db: AsyncSession = Depends(get_db)):
-    import hashlib
-    hashed_rt = hashlib.sha256(req.refresh_token.encode()).hexdigest()
-    result = await db.execute(select(RefreshToken).where(RefreshToken.hashed_token == hashed_rt))
-    token = result.scalar_one_or_none()
-    if token:
-        token.revoked = True
-        await db.commit()
+async def logout(req: Optional[TokenRefreshRequest] = None, db: AsyncSession = Depends(get_db)):
+    if req and req.refresh_token:
+        import hashlib
+        hashed_rt = hashlib.sha256(req.refresh_token.encode()).hexdigest()
+        result = await db.execute(select(RefreshToken).where(RefreshToken.hashed_token == hashed_rt))
+        token = result.scalar_one_or_none()
+        if token:
+            token.revoked = True
+            await db.commit()
     return {"msg": "Logged out successfully"}
 
 @router.post("/auth/request-otp")
@@ -441,6 +442,7 @@ async def revoke_consent(elder_id: int, kind: str, db: AsyncSession = Depends(ge
         await db.commit()
     return {"msg": "Revoked"}
 
+@router.post("/elders/{elder_id}/pairing-code", response_model=PairingCodeResponse)
 @router.post("/v1/elders/{elder_id}/pairing-code", response_model=PairingCodeResponse)
 async def generate_pairing_code(elder_id: int, db: AsyncSession = Depends(get_db), _: bool = Depends(verify_elder_access)):
     code = str(random.randint(100000, 999999))
@@ -452,6 +454,7 @@ async def generate_pairing_code(elder_id: int, db: AsyncSession = Depends(get_db
     await db.commit()
     return {"code": code, "expires_at": expires}
 
+@router.post("/auth/pair", response_model=Token)
 @router.post("/v1/auth/pair", response_model=Token)
 async def pair_elder(req: PairingRequest, db: AsyncSession = Depends(get_db)):
     import hashlib
@@ -688,11 +691,21 @@ async def add_relationship(
     return await services.create_relationship(db, rel_in)
 
 @router.post("/conversation", response_model=ConversationResponse, tags=["AI Conversation"])
+@router.post("/converse", response_model=ConversationResponse, tags=["AI Conversation"])
 async def conversation(
     req: ConversationRequest,
     current_user: User = Depends(get_current_active_user),
 ):
     return await services.process_ai_conversation(req)
+
+@router.post("/converse-audio", tags=["AI Conversation"])
+async def converse_audio(
+    req: Optional[dict] = None,
+    current_user: User = Depends(get_current_active_user),
+):
+    prompt = (req or {}).get("text", "Hello Buddy")
+    conv_req = ConversationRequest(prompt=prompt, elder_id=current_user.id)
+    return await services.process_ai_conversation(conv_req)
 
 # --- Notification & Device Endpoints ---
 @router.post("/devices/register", response_model=DeviceRegisterResponse, tags=["Notifications"])

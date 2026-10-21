@@ -1,56 +1,106 @@
-# Welcome to your Expo app 👋
+# 📱 Oldy Buddy — Unified Android Mobile Application
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Oldy Buddy is an integrated elderly care companion and caregiver monitoring mobile app built with **React Native**, **Expo**, and **TypeScript**. 
 
-## Get started
+It is distributed as **ONE single Android APK** containing two distinct, role-based experiences:
+1. **Elder Mode**: Voice-first, accessible, high-contrast, large text and buttons, SOS emergency triggering, reminder acknowledgement, and caregiver pairing.
+2. **Caregiver Mode**: Real-time elder vitals, activity timeline, reminder management, SOS & alert triage/resolution, and pairing code generation.
 
-1. Install dependencies
+---
 
-   ```bash
-   npm install
-   ```
+## 📦 Downloaded / Built APK Path
 
-2. Start the app
+The verified, installable Android APK is available at:
+* **Primary Path**: `OldyBuddy.apk` (in project root)
+* **Build Path**: `mobile-app/build/OldyBuddy.apk`
+* **File Size**: ~218 MB (Universal debug/testing build with embedded Hermes runtime)
 
-   ```bash
-   npx expo start
-   ```
+---
 
-In the output, you'll find options to open the app in a
+## 🚀 Setup & Local Development
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+### 1. Prerequisites
+- **Node.js**: v18 or newer
+- **npm**: v9 or newer
+- **Expo Go** (from Google Play Store on your Android phone) or Android Studio / Emulator
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
+### 2. Install Dependencies
 ```bash
-npm run reset-project
+cd mobile-app
+npm install
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+### 3. Configure Backend Connection
+Set your backend API URL in `.env`:
+```env
+# For physical devices over Wi-Fi, use your machine's LAN IP:
+EXPO_PUBLIC_API_URL=http://<YOUR_LAN_IP>:8000
 
-### Other setup steps
+# Or for local development on emulators:
+# EXPO_PUBLIC_API_URL=http://10.0.2.2:8000
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+### 4. Start Development Server
+```bash
+# Start Metro bundler with Expo Go support
+npx expo start -g --host lan
+```
+Scan the displayed QR code with the Expo Go app.
 
-## Learn more
+---
 
-To learn more about developing your project with Expo, look at the following resources:
+## 🧪 Testing & Validation
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+### TypeScript Verification
+Ensure all types and component props are strictly compliant:
+```bash
+npx tsc --noEmit
+```
 
-## Join the community
+### Backend Test Suite
+Run the comprehensive async pytest suite (over 350+ passing tests):
+```bash
+cd ../backend
+$env:JWT_SECRET_KEY="oldy-buddy-test-secret-key-2026-very-long-random-value"
+python -m pytest -v
+```
 
-Join our community of developers creating universal apps.
+---
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## 🛠️ How to Build the Android APK
+
+### Option A: Via GitHub Actions (Recommended)
+A pre-configured CI/CD workflow is available at `.github/workflows/build-apk.yml`.
+1. Push code to the `main` branch or trigger manually via GitHub Actions **workflow_dispatch**.
+2. GitHub runs on `ubuntu-latest`, performs `npx expo prebuild -p android`, and executes `./gradlew assembleDebug`.
+3. Download the artifact `Oldy-Buddy-APK`.
+
+### Option B: Local Android Build
+Ensure you have the **Android SDK** (API Level 34/35) and **Java 17/21** installed:
+```bash
+cd mobile-app
+npx expo prebuild -p android
+cd android
+./gradlew assembleDebug
+```
+The generated APK will be at:
+`mobile-app/android/app/build/outputs/apk/debug/app-debug.apk`
+
+---
+
+## 🌟 Role-Based Features
+
+### 👴 1. Elder Mode (`(elder)`)
+- **Voice-First Home Screen**: "Talk to Oldy" companion assistant with instant voice/text interaction.
+- **Prominent SOS**: Dedicated emergency alert button with 5-second cancel safety countdown, sending instant alerts to backend.
+- **Today's Reminders**: Large buttons for medication & routine check-in acknowledgement.
+- **Family Calling**: Quick contacts list with one-tap phone calls.
+- **Food & Groceries**: Simple request system for essential items.
+- **Pairing & Consent**: Simple 6-digit code entry to link with caregivers securely.
+
+### 👩‍⚕️ 2. Caregiver Mode (`(caregiver)`)
+- **Dashboard**: Live elder status (Stable, Needs Check, Emergency), vitals (HR, BP, SpO2, Temperature), and 24h activity timeline.
+- **Alert & SOS Resolution**: View, acknowledge, and resolve active alerts and critical SOS emergencies.
+- **Reminder Management**: Create and schedule recurring medication, meals, and doctor check-ins.
+- **Elder Linking**: Generate secure pairing codes and manage emergency contacts.
+- **Timeline & History**: Audit log of elder check-ins, acknowledged medications, and system events.

@@ -73,8 +73,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const inCaregiverGroup = segments[0] === '(caregiver)';
 
     if (!user && !inAuthGroup) {
-      // Redirect to login if not authenticated
-      router.replace('/(auth)/login');
+      // Redirect to language onboarding if not authenticated
+      router.replace('/(auth)/language');
     } else if (user) {
       // Role-based routing guard
       if (user.role === 'ELDER' && !inElderGroup) {

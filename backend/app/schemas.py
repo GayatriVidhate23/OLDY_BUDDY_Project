@@ -285,10 +285,15 @@ class VoiceCallResponse(BaseModel):
 class AlertResponse(BaseModel):
     id: int = 1
     elder_id: int = 1
-    alert_type: str = "SOS"
-    status: str = "PENDING"
-    title: str = "Alert"
-    message: str = "Alert message"
+    alert_type: Optional[str] = "SOS"
+    severity: Optional[str] = "warning"
+    status: Optional[str] = "PENDING"
+    title: Optional[str] = "Alert"
+    message: Optional[str] = None
+    details: Optional[str] = None
+    created_at: Optional[datetime] = None
+    resolution: Optional[str] = None
+    model_config = ConfigDict(from_attributes=True)
 
 class ActivityCreate(BaseModel):
     activity_type: str

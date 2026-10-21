@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Oldy Buddy - Expo Go QR Code</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background: #f8fafc;
+            color: #1e293b;
+        }
+        .card {
+            background: white;
+            padding: 32px;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+            text-align: center;
+            max-width: 420px;
+        }
+        h1 {
+            font-size: 24px;
+            margin-bottom: 8px;
+            color: #0f172a;
+        }
+        p {
+            color: #64748b;
+            font-size: 14px;
+            line-height: 1.5;
+            margin: 8px 0 20px 0;
+        }
+        .qr-wrapper {
+            background: #ffffff;
+            padding: 16px;
+            border-radius: 12px;
+            border: 2px solid #e2e8f0;
+            display: inline-block;
+        }
+        .qr-wrapper img {
+            width: 280px;
+            height: 280px;
+            display: block;
+        }
+        .url {
+            background: #f1f5f9;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 13px;
+            margin-top: 20px;
+            word-break: break-all;
+            color: #2563eb;
+            font-weight: 600;
+        }
+        .badge {
+            display: inline-block;
+            background: #dcfce7;
+            color: #166534;
+            padding: 4px 12px;
+            border-radius: 9999px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class='card'>
+        <div class='badge'>Backend & Metro Bundler Live</div>
+        <h1>Scan to Open Oldy Buddy</h1>
+        <p>Open <b>Expo Go</b> on Android (or Camera app on iOS) and scan the QR code below while connected to the same Wi-Fi.</p>
+        <div class='qr-wrapper'>
+            <img src='expo_qr.png' alt='Expo QR Code' />
+        </div>
+        <div class='url'>exp://192.168.1.17:8081</div>
+        <p style='margin-top: 16px; font-size: 12px; color: #94a3b8;'>Backend API: http://192.168.1.17:8000</p>
+    </div>
+</body>
+</html>
