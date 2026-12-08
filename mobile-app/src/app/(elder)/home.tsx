@@ -1,517 +1,402 @@
-import { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
 import { theme } from '../../theme';
-import { BigButton } from '../../components/BigButton';
 import { useAuth } from '../../store/auth';
-import { useTranslation } from '../../i18n';
-import { fetchApi } from '../../services/api';
-
-interface DailyActivity {
-  id: number;
-  activity_type: string;
-  description: string;
-  status: string;
-  timestamp: string;
-}
+import { ElderHeader } from '../../components/ElderHeader';
+import { ElderBottomNav } from '../../components/ElderBottomNav';
+import { ElderSosButton } from '../../components/ElderSosButton';
 
 export default function ElderHomeScreen() {
   const { user } = useAuth();
-  const { t } = useTranslation();
   const router = useRouter();
-  
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [activeSOS, setActiveSOS] = useState<any | null>(null);
-  const [cancellingSOS, setCancellingSOS] = useState(false);
-  const [activities, setActivities] = useState<DailyActivity[]>([]);
-  const [updatingActId, setUpdatingActId] = useState<number | null>(null);
-
-  const elderId = user?.id;
 
   useEffect(() => {
     const timer = setInterval(() => {
       setCurrentTime(new Date());
-    }, 60000);
+    }, 1000);
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    if (!elderId) return;
-    checkActiveAlerts();
-    loadDailyActivities();
-    const interval = setInterval(() => {
-      checkActiveAlerts();
-      loadDailyActivities();
-    }, 4000); // Check SOS and sync status every 4s
-    return () => clearInterval(interval);
-  }, [elderId]);
+  const hours = currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+  const timeParts = hours.split(' ');
+  const timeNumber = timeParts[0];
+  const amPm = timeParts[1] || 'AM';
 
-  const checkActiveAlerts = async () => {
-    if (!elderId) return;
-    try {
-      const alerts = await fetchApi(`/v1/elders/${elderId}/alerts?status=open`);
-      const emergency = alerts.find((a: any) => a.severity === 'EMERGENCY' || a.title?.toLowerCase().includes('emergency'));
-      setActiveSOS(emergency || null);
-    } catch (e) {
-      // Ignore poll errors
-    }
-  };
+  const dayOfWeek = currentTime.toLocaleDateString('en-US', { weekday: 'long' });
+  const monthDay = currentTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-  const loadDailyActivities = async () => {
-    if (!elderId) return;
-    try {
-      const data = await fetchApi(`/v1/elders/${elderId}/activities`);
-      // Sort or filter recent/today activities
-      setActivities(data || []);
-    } catch (e) {
-      // Ignore poll errors
-    }
-  };
-
-  const handleUpdateActivity = async (activityId: number, newStatus: string) => {
-    if (!elderId) return;
-    setUpdatingActId(activityId);
-    try {
-      await fetchApi(`/v1/elders/${elderId}/activities/${activityId}?status=${newStatus}`, {
-        method: 'PUT',
-      });
-      await loadDailyActivities();
-    } catch (e) {
-      console.log('Error updating activity', e);
-    } finally {
-      setUpdatingActId(null);
-    }
-  };
-
-  const handleCancelSOS = async () => {
-    if (!activeSOS) return;
-    setCancellingSOS(true);
-    try {
-      await fetchApi(`/v1/alerts/${activeSOS.id}/verify`, {
-        method: 'POST',
-        body: JSON.stringify({ safe: true }),
-      });
-      setActiveSOS(null);
-    } catch (e) {
-      console.log('Error cancelling SOS', e);
-    } finally {
-      setCancellingSOS(false);
-    }
-  };
-
-  const timeString = currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const dateString = currentTime.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-
-  // Today's prominent routine items (e.g. Walk at 4 PM)
-  const routineTasks = activities.filter(a => 
-    a.activity_type === 'WALK' || a.activity_type === 'ROUTINE' || a.activity_type === 'REMINDER'
-  ).slice(0, 4);
+  // Display user's name or friendly default
+  const rawName = user?.full_name?.split(' ')[0] || 'Sunita';
+  const displayName = rawName.endsWith('ji') ? rawName : `${rawName} ji`;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <TouchableOpacity style={styles.profileBtn} onPress={() => router.push('/(elder)/profile')}>
-        <Text style={styles.profileBtnText} allowFontScaling={true}>Profile</Text>
-      </TouchableOpacity>
-      
-      <View style={styles.header}>
-        <Text style={styles.greeting} allowFontScaling={true}>
-          {t('hello')}, {user?.full_name?.split(' ')[0] || 'Sunita'}
-        </Text>
-        <Text style={styles.time} allowFontScaling={true}>{timeString}</Text>
-        <Text style={styles.date} allowFontScaling={true}>{dateString}</Text>
-      </View>
+    <View style={styles.screen}>
+      <ElderHeader isSpeaking={false} />
 
-      {/* Active SOS Banner if triggered */}
-      {activeSOS && (
-        <View style={styles.sosAlertBanner}>
-          <Text style={styles.sosAlertTitle}>🚨 Help Requested</Text>
-          <Text style={styles.sosAlertSubtitle}>
-            Your caregiver and family have been notified. Please stay calm, help is on the way.
-          </Text>
-          <TouchableOpacity 
-            style={styles.cancelSOSBtn} 
-            onPress={handleCancelSOS}
-            disabled={cancellingSOS}
-          >
-            {cancellingSOS ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Text style={styles.cancelSOSText}>I am Safe — Cancel Alert</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* AI Voice Buddy Companion Banner (Anti-Loneliness) */}
-      <TouchableOpacity 
-        style={styles.voiceBuddyCard}
-        onPress={() => router.push('/(elder)/buddy' as any)}
-        activeOpacity={0.88}
-      >
-        <View style={styles.voiceBuddyIconContainer}>
-          <Text style={styles.voiceBuddyEmoji}>🎙️</Text>
-        </View>
-        <View style={styles.voiceBuddyInfo}>
-          <Text style={styles.voiceBuddyTitle}>Talk to Oldy Buddy (AI Friend)</Text>
-          <Text style={styles.voiceBuddySub}>
-            Feeling lonely or want to chat? Tap to speak in Hindi or English.
-          </Text>
-          <View style={styles.voiceBuddyBadge}>
-            <Text style={styles.voiceBuddyBadgeText}>✨ Your 24/7 Caring Companion</Text>
+      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+        {/* Greeting with Avatar */}
+        <View style={styles.greetingRow}>
+          <View style={styles.greetingTextCol}>
+            <Text style={styles.greetingTitle}>Good morning,</Text>
+            <Text style={styles.greetingName}>{displayName}</Text>
+          </View>
+          <View style={styles.avatarWrap}>
+            <Text style={styles.avatarEmoji}>👵</Text>
           </View>
         </View>
-      </TouchableOpacity>
 
-      {/* Today's Schedule & Routine Interactive Section */}
-      <View style={styles.scheduleCard}>
-        <View style={styles.scheduleHeader}>
-          <Text style={styles.scheduleTitle}>📅 My Schedule & Routine</Text>
-          <TouchableOpacity onPress={() => router.push('/(elder)/status' as any)}>
-            <Text style={styles.seeAllLink}>View All ›</Text>
+        {/* Date and Listening Status Card */}
+        <View style={styles.clockCard}>
+          <View style={styles.timeRow}>
+            {/* Left Column: 10:15 on top, AM below */}
+            <View style={styles.timeCol}>
+              <Text style={styles.timeNumber}>{timeNumber}</Text>
+              <Text style={styles.amPmText}>{amPm}</Text>
+            </View>
+
+            {/* Right Column: Thursday, Oct on top, 24 below */}
+            <View style={styles.dateCol}>
+              <Text style={styles.dateText}>{dayOfWeek}, {monthDay.split(' ')[0]}</Text>
+              <Text style={styles.dateDayNumber}>{monthDay.split(' ')[1] || currentTime.getDate()}</Text>
+            </View>
+          </View>
+
+          {/* Listening Pill */}
+          <View style={styles.listeningPill}>
+            <View style={styles.listeningDot} />
+            <Text style={styles.listeningText}>Buddy is listening...</Text>
+          </View>
+        </View>
+
+        {/* Action Cards */}
+        <View style={styles.actionCardsSection}>
+          {/* 1. Talk to Buddy (Dark Teal Hero Card) */}
+          <TouchableOpacity 
+            style={[styles.actionCard, styles.actionCardTeal]}
+            onPress={() => router.push('/(elder)/buddy')}
+            activeOpacity={0.85}
+          >
+            <View style={styles.tealIconCircle}>
+              <Text style={styles.tealCardIcon}>🎙️</Text>
+            </View>
+            <View style={styles.actionCardTextCol}>
+              <Text style={styles.actionCardTitleWhite}>Talk to Buddy</Text>
+              <Text style={styles.actionCardSubWhite}>Tap or say "Hello Buddy"</Text>
+            </View>
+            <View style={styles.actionCardArrowCircleTeal}>
+              <Text style={styles.actionCardArrowWhite}>➔</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* 2. Family Chat & Requests (Warm Lavender Card) */}
+          <TouchableOpacity 
+            style={styles.actionCard}
+            onPress={() => router.push('/(elder)/messages')}
+            activeOpacity={0.85}
+          >
+            <View style={[styles.peachIconCircle, { backgroundColor: '#EDE9FE' }]}>
+              <Text style={styles.peachCardIcon}>💬</Text>
+            </View>
+            <View style={styles.actionCardTextCol}>
+              <Text style={styles.actionCardTitleDark}>Family Chat & Requests</Text>
+              <Text style={styles.peachSubText}>Ask for groceries, doctor visit or chat</Text>
+            </View>
+            <View style={styles.actionCardArrowCircle}>
+              <Text style={styles.actionCardArrowDark}>➔</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* 3. My Reminders (Warm Peach Card) */}
+          <TouchableOpacity 
+            style={styles.actionCard}
+            onPress={() => router.push('/(elder)/reminders')}
+            activeOpacity={0.85}
+          >
+            <View style={styles.peachIconCircle}>
+              <Text style={styles.peachCardIcon}>🔔</Text>
+            </View>
+            <View style={styles.actionCardTextCol}>
+              <Text style={styles.actionCardTitleDark}>My Reminders</Text>
+              <Text style={styles.peachSubText}>Daily medicines & schedule</Text>
+            </View>
+            <View style={styles.actionCardArrowCircle}>
+              <Text style={styles.actionCardArrowDark}>➔</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* 4. Call Family & Doctor (Light Cyan Card) */}
+          <TouchableOpacity 
+            style={styles.actionCard}
+            onPress={() => router.push('/(elder)/family')}
+            activeOpacity={0.85}
+          >
+            <View style={styles.cyanIconCircle}>
+              <Text style={styles.cyanCardIcon}>📞</Text>
+            </View>
+            <View style={styles.actionCardTextCol}>
+              <Text style={styles.actionCardTitleDark}>Call Family & Doctor</Text>
+              <Text style={styles.cyanSubText}>Call Priya (Daughter) or Dr. Verma</Text>
+            </View>
+            <View style={styles.actionCardArrowCircle}>
+              <Text style={styles.actionCardArrowDark}>➔</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* 5. Care & Daily Support (Warm Gold Card) */}
+          <TouchableOpacity 
+            style={styles.actionCard}
+            onPress={() => router.push('/(elder)/food')}
+            activeOpacity={0.85}
+          >
+            <View style={[styles.cyanIconCircle, { backgroundColor: '#FEF3C7' }]}>
+              <Text style={styles.cyanCardIcon}>🤲</Text>
+            </View>
+            <View style={styles.actionCardTextCol}>
+              <Text style={styles.actionCardTitleDark}>Care & Daily Support</Text>
+              <Text style={styles.cyanSubText}>Order groceries, meal, or doctor checkup</Text>
+            </View>
+            <View style={styles.actionCardArrowCircle}>
+              <Text style={styles.actionCardArrowDark}>➔</Text>
+            </View>
           </TouchableOpacity>
         </View>
 
-        {routineTasks.length === 0 ? (
-          <Text style={styles.emptySchedule}>No scheduled routines for today.</Text>
-        ) : (
-          routineTasks.map((item) => {
-            const isCompleted = item.status === 'COMPLETED';
-            const isMissed = item.status === 'MISSED' || item.status === 'NOT_GONE';
-            const isWalk = item.activity_type === 'WALK' || item.description?.toLowerCase().includes('walk');
-
-            return (
-              <View 
-                key={item.id} 
-                style={[
-                  styles.taskRow, 
-                  isCompleted ? styles.taskRowDone : isMissed ? styles.taskRowMissed : {}
-                ]}
-              >
-                <View style={styles.taskInfo}>
-                  <Text style={styles.taskIcon}>
-                    {isWalk ? '🚶‍♂️' : item.activity_type === 'REMINDER' ? '💊' : '🌅'}
-                  </Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.taskDesc, isCompleted ? styles.taskDescDone : {}]}>
-                      {item.description}
-                    </Text>
-                    <Text style={styles.taskStatusText}>
-                      {isCompleted ? '✅ Completed' : isMissed ? '❌ Missed / Not Done' : '⏳ Scheduled for Today'}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* 1-Tap Elder Interaction for Live Sync with Caregiver */}
-                <View style={styles.taskActions}>
-                  {updatingActId === item.id ? (
-                    <ActivityIndicator size="small" color={theme.colors.primary} />
-                  ) : !isCompleted ? (
-                    <>
-                      <TouchableOpacity 
-                        style={styles.doneBtn}
-                        onPress={() => handleUpdateActivity(item.id, 'COMPLETED')}
-                      >
-                        <Text style={styles.doneBtnText}>I Did This! ✅</Text>
-                      </TouchableOpacity>
-                      {!isMissed && (
-                        <TouchableOpacity 
-                          style={styles.skipBtn}
-                          onPress={() => handleUpdateActivity(item.id, 'MISSED')}
-                        >
-                          <Text style={styles.skipBtnText}>Can't Go</Text>
-                        </TouchableOpacity>
-                      )}
-                    </>
-                  ) : (
-                    <TouchableOpacity 
-                      style={styles.undoBtn}
-                      onPress={() => handleUpdateActivity(item.id, 'PENDING')}
-                    >
-                      <Text style={styles.undoBtnText}>Undo</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
-            );
-          })
-        )}
-      </View>
-
-      {/* Main Action Buttons */}
-      <View style={styles.buttonContainer}>
-        <BigButton 
-          title="Family Messages & Chat" 
-          onPress={() => router.push('/(elder)/messages' as any)} 
+        {/* SOS Emergency Button */}
+        <ElderSosButton 
+          title="I Need Help"
+          subtitle="Alerts your caregiver immediately"
+          onPress={() => router.push('/(elder)/sos')}
         />
+      </ScrollView>
 
-        <BigButton 
-          title="Daily Health & Routine" 
-          onPress={() => router.push('/(elder)/status' as any)} 
-          variant="secondary"
-        />
-
-        <BigButton 
-          title="My Reminders" 
-          onPress={() => router.push('/(elder)/reminders')} 
-          variant="secondary"
-        />
-
-        <BigButton 
-          title="Emergency Contacts" 
-          onPress={() => router.push('/(elder)/family')} 
-          variant="secondary"
-        />
-
-        <BigButton 
-          title="I Need Help (SOS)" 
-          onPress={() => router.push('/(elder)/sos')} 
-          variant="danger" 
-        />
-      </View>
-    </ScrollView>
+      {/* Persistent Bottom Nav */}
+      <ElderBottomNav currentTab="talk" />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    backgroundColor: theme.colors.background,
-    padding: theme.spacing.lg,
-    paddingTop: theme.spacing.xxl + 10,
-    paddingBottom: theme.spacing.xxl,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: theme.spacing.lg,
-    marginTop: theme.spacing.sm,
-  },
-  profileBtn: {
-    position: 'absolute',
-    top: theme.spacing.md,
-    right: theme.spacing.lg,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
-    borderRadius: theme.roundness,
-    zIndex: 10,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  profileBtnText: {
-    ...theme.typography.body,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-  },
-  greeting: {
-    ...theme.typography.h1,
-    color: theme.colors.text,
-    marginBottom: 4,
-    textAlign: 'center',
-  },
-  time: {
-    fontSize: 50,
-    fontWeight: 'bold',
-    color: theme.colors.primary,
-    marginBottom: 2,
-    textAlign: 'center',
-  },
-  date: {
-    ...theme.typography.body,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-  },
-  sosAlertBanner: {
-    backgroundColor: '#fff1f2',
-    borderColor: theme.colors.error,
-    borderWidth: 2,
-    borderRadius: theme.roundness,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.lg,
-    alignItems: 'center',
-  },
-  sosAlertTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: theme.colors.error,
-    marginBottom: 4,
-  },
-  sosAlertSubtitle: {
-    fontSize: 15,
-    color: theme.colors.text,
-    textAlign: 'center',
-    marginBottom: theme.spacing.md,
-    lineHeight: 20,
-  },
-  cancelSOSBtn: {
-    backgroundColor: theme.colors.error,
-    paddingHorizontal: theme.spacing.xl,
-    paddingVertical: 12,
-    borderRadius: theme.roundness,
-  },
-  cancelSOSText: {
-    color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 16,
-  },
-  voiceBuddyCard: {
-    backgroundColor: '#eff6ff',
-    borderColor: '#3b82f6',
-    borderWidth: 1.5,
-    borderRadius: 16,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    elevation: 2,
-  },
-  voiceBuddyIconContainer: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#dbeafe',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: theme.spacing.md,
-  },
-  voiceBuddyEmoji: {
-    fontSize: 32,
-  },
-  voiceBuddyInfo: {
+  screen: {
     flex: 1,
+    backgroundColor: '#FBF9F5',
   },
-  voiceBuddyTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#1e40af',
-    marginBottom: 2,
+  container: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 24,
   },
-  voiceBuddySub: {
-    fontSize: 13,
-    color: theme.colors.text,
-    lineHeight: 18,
-    marginBottom: 6,
-  },
-  voiceBuddyBadge: {
-    backgroundColor: '#bfdbfe',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-  },
-  voiceBuddyBadgeText: {
-    fontSize: 11,
-    color: '#1e3a8a',
-    fontWeight: '600',
-  },
-  scheduleCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.roundness,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  scheduleHeader: {
+  greetingRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: theme.spacing.md,
+    marginBottom: 16,
   },
-  scheduleTitle: {
-    fontSize: 17,
-    fontWeight: 'bold',
-    color: theme.colors.text,
+  greetingTextCol: {
+    flex: 1,
   },
-  seeAllLink: {
-    fontSize: 13,
-    color: theme.colors.primary,
-    fontWeight: '600',
+  greetingTitle: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#0D4744',
+    letterSpacing: -0.5,
   },
-  emptySchedule: {
-    fontSize: 14,
-    color: theme.colors.textSecondary,
-    fontStyle: 'italic',
-    textAlign: 'center',
-    paddingVertical: 10,
+  greetingName: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#0D4744',
+    marginTop: -2,
+    letterSpacing: -0.5,
   },
-  taskRow: {
-    backgroundColor: theme.colors.background,
-    borderRadius: 12,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
+  avatarWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#F5F2EA',
+    borderWidth: 2,
+    borderColor: '#E8E3D9',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  taskRowDone: {
-    borderColor: '#10b981',
-    backgroundColor: '#ecfdf5',
+  avatarEmoji: {
+    fontSize: 32,
   },
-  taskRowMissed: {
-    borderColor: theme.colors.error,
-    backgroundColor: '#fff1f2',
+  clockCard: {
+    backgroundColor: '#F4F0E6',
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 20,
   },
-  taskInfo: {
+  timeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: theme.spacing.xs,
+    justifyContent: 'space-between',
+    marginBottom: 16,
   },
-  taskIcon: {
-    fontSize: 24,
-    marginRight: 10,
+  timeCol: {
+    alignItems: 'flex-start',
   },
-  taskDesc: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: theme.colors.text,
+  timeNumber: {
+    fontSize: 40,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -1,
   },
-  taskDescDone: {
-    textDecorationLine: 'line-through',
-    color: '#059669',
-  },
-  taskStatusText: {
-    fontSize: 12,
-    color: theme.colors.textSecondary,
+  amPmText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#64748B',
     marginTop: 2,
   },
-  taskActions: {
+  dateCol: {
+    alignItems: 'flex-start',
+  },
+  dateText: {
+    fontSize: 22,
+    color: '#0F172A',
+    fontWeight: '700',
+    fontFamily: 'serif',
+  },
+  dateDayNumber: {
+    fontSize: 34,
+    color: '#0F172A',
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  listeningPill: {
     flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EBE6DC',
+    borderRadius: 20,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    alignSelf: 'flex-start',
     gap: 8,
-    marginTop: 6,
-    justifyContent: 'flex-end',
   },
-  doneBtn: {
-    backgroundColor: '#10b981',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 8,
+  listeningDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#C2410C',
   },
-  doneBtnText: {
-    color: '#ffffff',
-    fontWeight: 'bold',
-    fontSize: 13,
+  listeningText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#334155',
   },
-  skipBtn: {
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
+  actionCardsSection: {
+    gap: 14,
+    marginBottom: 8,
+  },
+  actionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 16,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: '#F0ECE4',
   },
-  skipBtnText: {
-    color: theme.colors.textSecondary,
-    fontSize: 13,
+  actionCardTeal: {
+    backgroundColor: '#0D4744',
+    borderColor: '#0D4744',
   },
-  undoBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+  tealIconCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: '#083331',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 16,
   },
-  undoBtnText: {
-    color: theme.colors.textSecondary,
-    fontSize: 12,
-    textDecorationLine: 'underline',
+  tealCardIcon: {
+    fontSize: 24,
   },
-  buttonContainer: {
-    gap: theme.spacing.md,
+  peachIconCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: '#FFEDD5',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 16,
+  },
+  peachCardIcon: {
+    fontSize: 22,
+  },
+  cyanIconCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: '#CFFAFE',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 16,
+  },
+  cyanCardIcon: {
+    fontSize: 22,
+  },
+  actionCardTextCol: {
+    flex: 1,
+  },
+  actionCardTitleWhite: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  actionCardSubWhite: {
+    fontSize: 14,
+    color: '#A7F3D0',
+    marginTop: 2,
+  },
+  actionCardTitleDark: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  peachSubText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#C2410C',
+    marginTop: 2,
+  },
+  cyanSubText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0369A1',
+    marginTop: 2,
+  },
+  actionCardArrowCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F1EFE9',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  actionCardArrowDark: {
+    fontSize: 16,
+    color: '#334155',
+    fontWeight: '700',
+  },
+  actionCardArrowCircleTeal: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#165C58',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  actionCardArrowWhite: {
+    fontSize: 16,
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
 });

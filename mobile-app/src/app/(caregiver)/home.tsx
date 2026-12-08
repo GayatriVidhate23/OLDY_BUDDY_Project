@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { 
   View, Text, StyleSheet, ScrollView, ActivityIndicator, 
-  TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Alert as RNAlert 
+  TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Alert as RNAlert, Linking 
 } from 'react-native';
 import { useRouter } from 'expo-router';
+
 import { theme } from '../../theme';
 import { fetchApi } from '../../services/api';
 import { useAuth } from '../../store/auth';
@@ -11,7 +12,16 @@ import { useAuth } from '../../store/auth';
 interface Elder {
   id: number;
   full_name: string;
+  phone?: string;
 }
+
+const quickReplySuggestions = [
+  'How are you feeling right now? ❤️',
+  'Did you drink some water? 💧',
+  'Please remember your medicine 💊',
+  'I will call you in a bit! 📞',
+  'Love you, take care! 😊'
+];
 
 interface ActivityItem {
   id: number;
@@ -195,15 +205,32 @@ export default function CaregiverHomeScreen() {
 
   const activeAlertObj = activeEmergency ? dashboardData[activeEmergency.id]?.alerts?.find((a) => a.severity === 'EMERGENCY') : null;
 
-  const quickReplySuggestions = [
-    'Remember your 4 PM walk! 🚶‍♂️',
-    'Did you take your pills? 💊',
-    'How are you feeling mom? ❤️',
-    'On my way home now 🚗',
-  ];
+  const [buddyCheckinLoading, setBuddyCheckinLoading] = useState<number | null>(null);
+
+  const handleCallElder = (phone?: string, elderName?: string) => {
+    const targetPhone = phone || '+919876543210';
+    Linking.openURL(`tel:${targetPhone}`).catch(() => {
+      RNAlert.alert('Calling Elder', `Direct calling unavailable. Elder phone number is: ${targetPhone}`);
+    });
+  };
+
+  const handleTriggerBuddyCheckin = async (elderId: number, elderName: string) => {
+    setBuddyCheckinLoading(elderId);
+    try {
+      const res = await fetchApi(`/v1/elders/${elderId}/buddy-checkin`, { method: 'POST' });
+      setNudgeNotice(`✅ AI Buddy checked in with ${elderName}: "${res.checkin_text?.substring(0, 45)}..."`);
+      setTimeout(() => setNudgeNotice(''), 6000);
+      await loadDashboard(false);
+    } catch (e: any) {
+      RNAlert.alert('Check-in error', e.message || 'Could not trigger buddy check-in');
+    } finally {
+      setBuddyCheckinLoading(null);
+    }
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
+
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Caregiver Dashboard</Text>
@@ -232,10 +259,17 @@ export default function CaregiverHomeScreen() {
           </Text>
           <View style={styles.emergencyBannerActions}>
             <TouchableOpacity 
+              style={styles.callNowBtn}
+              onPress={() => handleCallElder(activeEmergency.phone, activeEmergency.full_name)}
+            >
+              <Text style={styles.callNowBtnText}>📞 Call {activeEmergency.full_name?.split(' ')[0] || 'Elder'} Now</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
               style={styles.viewAlertBtn}
               onPress={() => router.push(`/(caregiver)/alerts?elderId=${activeEmergency.id}`)}
             >
-              <Text style={styles.viewAlertBtnText}>View Alert Details</Text>
+              <Text style={styles.viewAlertBtnText}>View Alert</Text>
             </TouchableOpacity>
 
             {activeAlertObj && (
@@ -254,6 +288,7 @@ export default function CaregiverHomeScreen() {
           </View>
         </View>
       )}
+
 
       {loading ? (
         <ActivityIndicator size="large" color={theme.colors.primary} style={{ marginTop: 40 }} />
@@ -294,6 +329,16 @@ export default function CaregiverHomeScreen() {
                   <Text style={styles.pairingText}>Pairing Code</Text>
                 </TouchableOpacity>
               </View>
+
+              {/* High-priority Emergency Call button if Elder is in SOS */}
+              {isSOS && (
+                <TouchableOpacity 
+                  style={styles.cardSosCallBtn}
+                  onPress={() => handleCallElder((elder as any).phone, elder.full_name)}
+                >
+                  <Text style={styles.cardSosCallBtnText}>🚨 📞 Call {elder.full_name?.split(' ')[0]} Immediately</Text>
+                </TouchableOpacity>
+              )}
 
               {/* Status and Last Active Stats */}
               <View style={styles.statsRow}>
@@ -356,7 +401,20 @@ export default function CaregiverHomeScreen() {
                   <Text style={styles.gridBtnIcon}>📞</Text>
                   <Text style={styles.gridBtnText}>Contacts</Text>
                 </TouchableOpacity>
+
+                {/* Proactive AI Buddy Check-in Action */}
+                <TouchableOpacity 
+                  style={[styles.gridBtn, { backgroundColor: '#f0fdf4', borderColor: '#86efac' }]}
+                  onPress={() => handleTriggerBuddyCheckin(elder.id, elder.full_name)}
+                  disabled={buddyCheckinLoading === elder.id}
+                >
+                  <Text style={styles.gridBtnIcon}>{buddyCheckinLoading === elder.id ? '⏳' : '🤖'}</Text>
+                  <Text style={[styles.gridBtnText, { color: '#166534', fontWeight: 'bold' }]}>
+                    {buddyCheckinLoading === elder.id ? 'Checking...' : 'Buddy Check-in'}
+                  </Text>
+                </TouchableOpacity>
               </View>
+
 
               {/* 1. TODAY'S DAILY SCHEDULE & ROUTINE STATUS (WITH 4:00 PM WALK SYNC) */}
               <View style={styles.sectionContainer}>
@@ -389,8 +447,10 @@ export default function CaregiverHomeScreen() {
                         ]}
                       >
                         <View style={styles.scheduleItemLeft}>
-                          <Text style={styles.routineIcon}>{isWalk ? '🚶‍♂️' : routine.activity_type === 'REMINDER' ? '💊' : '🌅'}</Text>
-                          <View style={{ flex: 1 }}>
+                          <View style={[styles.routineIconWrap, isDone ? styles.iconWrapDone : isMissed ? styles.iconWrapMissed : {}]}>
+                            <Text style={styles.routineIcon}>{isWalk ? '🚶‍♂️' : routine.activity_type === 'REMINDER' ? '💊' : '🌅'}</Text>
+                          </View>
+                          <View style={styles.routineContentCol}>
                             <Text style={[styles.routineTitle, isDone ? styles.routineTitleDone : {}]}>
                               {routine.description}
                             </Text>
@@ -399,7 +459,7 @@ export default function CaregiverHomeScreen() {
                                 styles.routineStatusPill,
                                 isDone ? styles.pillDone : isMissed ? styles.pillMissed : styles.pillPending
                               ]}>
-                                {isDone ? '✅ Completed' : isMissed ? '❌ Missed / Not Gone' : '⏳ Pending'}
+                                {isDone ? '✅ Completed' : isMissed ? '❌ Missed' : '⏳ Pending'}
                               </Text>
                               {isMissed && (
                                 <Text style={styles.alertNudgeText}>Elder hasn't gone yet!</Text>
@@ -413,11 +473,12 @@ export default function CaregiverHomeScreen() {
                           style={styles.nudgeBtn}
                           onPress={() => handleSendReminderNudge(elder.id, routine.description, routine.id)}
                           disabled={nudgingActId === routine.id}
+                          activeOpacity={0.8}
                         >
                           {nudgingActId === routine.id ? (
                             <ActivityIndicator size="small" color="#fff" />
                           ) : (
-                            <Text style={styles.nudgeBtnText}>🔔 Send Reminder</Text>
+                            <Text style={styles.nudgeBtnText}>🔔 Remind</Text>
                           )}
                         </TouchableOpacity>
                       </View>
@@ -530,30 +591,30 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     backgroundColor: theme.colors.background,
-    padding: theme.spacing.lg,
-    paddingTop: theme.spacing.xxl,
-    paddingBottom: theme.spacing.xxl * 2,
+    paddingHorizontal: 14,
+    paddingTop: theme.spacing.lg,
+    paddingBottom: theme.spacing.xxl,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: theme.spacing.lg,
-    paddingTop: theme.spacing.md,
+    marginBottom: theme.spacing.md,
+    paddingTop: theme.spacing.xs,
   },
   title: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: 'bold',
     color: theme.colors.text,
   },
   welcomeSub: {
-    fontSize: 14,
+    fontSize: 13,
     color: theme.colors.textSecondary,
     marginTop: 2,
   },
   signOutButton: {
-    paddingVertical: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
     backgroundColor: theme.colors.surface,
     borderRadius: theme.roundness,
     borderWidth: 1,
@@ -562,6 +623,7 @@ const styles = StyleSheet.create({
   signOutText: {
     color: theme.colors.textSecondary,
     fontWeight: 'bold',
+    fontSize: 13,
   },
   noticeBanner: {
     backgroundColor: '#ecfdf5',
@@ -598,20 +660,42 @@ const styles = StyleSheet.create({
   },
   emergencyBannerActions: {
     flexDirection: 'row',
-    gap: theme.spacing.md,
+    gap: theme.spacing.sm,
+    flexWrap: 'wrap',
+  },
+  callNowBtn: {
+    flex: 1.2,
+    backgroundColor: '#ffffff',
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderRadius: theme.roundness,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+  },
+  callNowBtnText: {
+    color: '#b91c1c',
+    fontWeight: 'bold',
+    fontSize: 14,
   },
   viewAlertBtn: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: 'rgba(255,255,255,0.9)',
     paddingVertical: 12,
     borderRadius: theme.roundness,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   viewAlertBtnText: {
     color: '#990000',
     fontWeight: 'bold',
-    fontSize: 15,
+    fontSize: 14,
   },
+
   ackBtn: {
     flex: 1,
     backgroundColor: 'rgba(255,255,255,0.25)',
@@ -628,9 +712,9 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.roundness,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.xl,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 16,
     elevation: 2,
     borderWidth: 1,
     borderColor: theme.colors.border,
@@ -639,14 +723,34 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.error,
     borderWidth: 2.5,
   },
+  cardSosCallBtn: {
+    backgroundColor: '#dc2626',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: theme.roundness,
+    marginBottom: theme.spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 4,
+  },
+  cardSosCallBtnText: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+    fontSize: 15,
+  },
+
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: theme.spacing.md,
+    marginBottom: 10,
   },
   cardTitle: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: 'bold',
     color: theme.colors.text,
   },
@@ -657,25 +761,26 @@ const styles = StyleSheet.create({
   },
   pairingButton: {
     backgroundColor: theme.colors.primary,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.xs,
-    borderRadius: theme.roundness,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
   },
   pairingText: {
     color: '#fff',
     fontWeight: 'bold',
-    fontSize: 13,
+    fontSize: 12,
   },
   statsRow: {
     flexDirection: 'row',
-    gap: theme.spacing.sm,
-    marginBottom: theme.spacing.lg,
+    gap: 8,
+    marginBottom: 12,
   },
   statBox: {
     flex: 1,
     backgroundColor: theme.colors.background,
-    padding: theme.spacing.sm,
-    borderRadius: theme.roundness,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -686,27 +791,32 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: theme.colors.textSecondary,
     marginBottom: 2,
+    textAlign: 'center',
   },
   statValue: {
     fontSize: 13,
     fontWeight: 'bold',
     color: theme.colors.text,
+    textAlign: 'center',
   },
   textWhite: {
     color: '#fff',
   },
   actionGrid: {
     flexDirection: 'row',
-    gap: theme.spacing.sm,
-    marginBottom: theme.spacing.lg,
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
   },
   gridBtn: {
-    flex: 1,
+    flexBasis: '30%',
+    flexGrow: 1,
     backgroundColor: theme.colors.background,
-    paddingVertical: theme.spacing.md,
+    paddingVertical: 10,
     paddingHorizontal: 4,
-    borderRadius: theme.roundness,
+    borderRadius: 12,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
@@ -715,8 +825,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff0f0',
   },
   gridBtnIcon: {
-    fontSize: 22,
-    marginBottom: 4,
+    fontSize: 20,
+    marginBottom: 3,
   },
   gridBtnText: {
     fontSize: 11,
@@ -729,9 +839,9 @@ const styles = StyleSheet.create({
   },
   sectionContainer: {
     backgroundColor: theme.colors.background,
-    borderRadius: theme.roundness,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.lg,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 14,
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
@@ -739,10 +849,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: theme.spacing.sm,
+    marginBottom: 8,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: 'bold',
     color: theme.colors.text,
   },
@@ -758,37 +868,59 @@ const styles = StyleSheet.create({
   },
   scheduleItem: {
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.md,
-    borderRadius: 10,
-    marginBottom: theme.spacing.sm,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    marginBottom: 8,
     borderWidth: 1,
     borderColor: theme.colors.border,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   scheduleItemDone: {
-    borderColor: '#10b981',
+    borderColor: '#a7f3d0',
     backgroundColor: '#f0fdf4',
   },
   scheduleItemMissed: {
-    borderColor: theme.colors.error,
+    borderColor: '#fecdd3',
     backgroundColor: '#fff1f2',
   },
   scheduleItemLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    marginRight: 8,
+    gap: 10,
+    minWidth: 0,
+  },
+  routineIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  iconWrapDone: {
+    backgroundColor: '#d1fae5',
+  },
+  iconWrapMissed: {
+    backgroundColor: '#fee2e2',
   },
   routineIcon: {
-    fontSize: 24,
-    marginRight: 10,
+    fontSize: 18,
+  },
+  routineContentCol: {
+    flex: 1,
+    minWidth: 0,
   },
   routineTitle: {
     fontSize: 14,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: theme.colors.text,
+    lineHeight: 19,
   },
   routineTitleDone: {
     textDecorationLine: 'line-through',
@@ -797,12 +929,13 @@ const styles = StyleSheet.create({
   routineStatusBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     marginTop: 3,
+    flexWrap: 'wrap',
   },
   routineStatusPill: {
     fontSize: 11,
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
     overflow: 'hidden',
@@ -830,6 +963,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   nudgeBtnText: {
     color: '#fff',

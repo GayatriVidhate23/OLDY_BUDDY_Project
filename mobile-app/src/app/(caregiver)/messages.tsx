@@ -26,7 +26,7 @@ export default function CaregiverMessagesScreen() {
   const [sending, setSending] = useState(false);
   const [inputText, setInputText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<any>(null);
 
   useEffect(() => {
     if (!user || !elderId) return;
@@ -122,20 +122,29 @@ export default function CaregiverMessagesScreen() {
             <Text style={styles.emptyText}>No messages yet. Send a check-in note to the elder.</Text>
           ) : (
             messages.map((m) => {
-              const isCaregiver = m.sender_role === 'CAREGIVER';
+              const isCaregiver = m.sender_role?.toLowerCase() === 'caregiver' || m.sender_user_id === user?.id;
               const isUrgent = m.body.toLowerCase().includes('call me');
+              const isRequest = m.kind === 'request' || m.body.startsWith('🛒') || m.body.startsWith('🩺') || m.body.startsWith('🍲') || m.body.startsWith('💊') || m.body.toLowerCase().includes('request:');
               return (
                 <View 
                   key={m.id} 
                   style={[
                     styles.messageBubble, 
                     isCaregiver ? styles.bubbleCaregiver : styles.bubbleElder,
-                    isUrgent ? styles.urgentBubble : {}
+                    isUrgent ? styles.urgentBubble : {},
+                    isRequest ? styles.requestBubble : {}
                   ]}
                 >
-                  <Text style={[styles.senderLabel, isCaregiver ? styles.textWhite : {}]}>
-                    {isCaregiver ? 'You (Caregiver)' : 'Elder'}
-                  </Text>
+                  <View style={styles.bubbleHeaderRow}>
+                    <Text style={[styles.senderLabel, isCaregiver ? styles.textWhite : {}]}>
+                      {isCaregiver ? 'You (Caregiver)' : 'Elder'}
+                    </Text>
+                    {isRequest && (
+                      <View style={styles.requestBadge}>
+                        <Text style={styles.requestBadgeText}>⭐ ELDER REQUEST</Text>
+                      </View>
+                    )}
+                  </View>
                   <Text style={[styles.messageBody, isCaregiver ? styles.textWhite : {}]}>
                     {m.body}
                   </Text>
@@ -251,6 +260,31 @@ const styles = StyleSheet.create({
   urgentBubble: {
     borderColor: theme.colors.error,
     borderWidth: 2,
+  },
+  requestBubble: {
+    borderColor: '#F59E0B',
+    borderWidth: 2,
+    backgroundColor: '#FFFBEB',
+  },
+  bubbleHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+    gap: 8,
+  },
+  requestBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  requestBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#B45309',
   },
   senderLabel: {
     fontSize: 12,

@@ -1,29 +1,75 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import * as Device from 'expo-device';
 import { storage } from './storage';
 
-const getApiUrl = () => {
-  // If running in a web browser, use current host (localhost / 127.0.0.1)
+let customApiUrl: string | null = null;
+
+// Initialize custom URL asynchronously on start
+(async () => {
+  try {
+    const saved = await storage.getItem('custom_api_url');
+    if (saved && saved.trim()) {
+      customApiUrl = saved.trim().replace(/\/+$/, '');
+    }
+  } catch {}
+})();
+
+export async function setCustomApiUrl(url: string | null): Promise<void> {
+  if (url && url.trim().length > 0) {
+    customApiUrl = url.trim().replace(/\/+$/, '');
+    await storage.setItem('custom_api_url', customApiUrl);
+  } else {
+    customApiUrl = null;
+    await storage.deleteItem('custom_api_url');
+  }
+}
+
+export const getApiUrl = (): string => {
+  if (customApiUrl) {
+    return customApiUrl;
+  }
+  // 1. If running in a web browser, connect directly to localhost or the active host
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined' && window.location?.hostname) {
+      if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+        return 'http://localhost:8000';
+      }
       return `http://${window.location.hostname}:8000`;
     }
     return 'http://localhost:8000';
   }
 
-  // If on Android emulator
-  if (Platform.OS === 'android') {
+  // 2. Explicit override via EXPO_PUBLIC_API_URL if provided
+  if (process.env.EXPO_PUBLIC_API_URL) {
+    const envUrl = process.env.EXPO_PUBLIC_API_URL.trim();
+    if (envUrl && !envUrl.includes('10.0.2.2')) {
+      return envUrl;
+    }
+  }
+
+  // 3. Dynamic Metro host extraction for physical phones running Expo Go
+  const debuggerHost =
+    Constants.expoConfig?.hostUri ||
+    (Constants as any).manifest2?.extra?.expoClient?.hostUri ||
+    (Constants as any).manifest?.debuggerHost;
+
+  if (debuggerHost) {
+    const host = debuggerHost.split(':')[0];
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      return `http://${host}:8000`;
+    }
+  }
+
+  // 4. If on Android emulator
+  if (Platform.OS === 'android' && !Device.isDevice) {
     return 'http://10.0.2.2:8000';
   }
 
-  // Explicit URL if provided (and not emulator-only 10.0.2.2 on non-Android platforms)
-  if (process.env.EXPO_PUBLIC_API_URL && !process.env.EXPO_PUBLIC_API_URL.includes('10.0.2.2')) {
-    return process.env.EXPO_PUBLIC_API_URL;
-  }
-
-  return 'http://localhost:8000';
+  // 5. Fallback LAN IP for physical device
+  return 'http://192.168.1.9:8000';
 };
 
-const API_URL = getApiUrl();
 
 let authErrorHandler: (() => void) | null = null;
 export function setAuthErrorHandler(handler: () => void) {

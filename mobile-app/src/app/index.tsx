@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 import { theme } from '../theme';
 import { useRouter } from 'expo-router';
-import { storage } from '../services/storage';
+import * as SecureStore from 'expo-secure-store';
 import { useAuth } from '../store/auth';
 
 export default function Index() {
@@ -13,23 +13,13 @@ export default function Index() {
   useEffect(() => {
     if (isLoading) return;
 
-    const checkLang = async () => {
-      const pref = await storage.getItem('language_pref');
-      if (!pref) {
-        router.replace('/(auth)/language');
-      } else {
-        // If language is set, rely on AuthProvider to redirect
-        // AuthProvider automatically redirects to login if user is null
-        // However, if we're at index and user is null, AuthProvider might have already triggered.
-        // To be safe, we explicitly go to login if user is null
-        if (!user) {
-           router.replace('/(auth)/login');
-        }
-      }
-      setLangChecked(true);
-    };
-
-    checkLang();
+    if (!user) {
+      router.replace('/(auth)/language');
+    } else if (user.role === 'ELDER') {
+      router.replace('/(elder)/home');
+    } else if (user.role === 'CAREGIVER') {
+      router.replace('/(caregiver)/home');
+    }
   }, [isLoading, user]);
 
   return (

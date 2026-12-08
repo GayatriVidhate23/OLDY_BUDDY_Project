@@ -20,7 +20,12 @@ from app.services.notify.call import CallProvider, get_call_provider
 MAX_RETRIES = getattr(settings, "MAX_NOTIFICATION_RETRIES", 3)
 
 class NotificationDispatcher:
-    def __init__(self, push_service: ExpoPushService = None, sms_provider: SmsProvider = None, call_provider: CallProvider = None):
+    def __init__(
+        self,
+        push_service: ExpoPushService = None,
+        sms_provider: SmsProvider = None,
+        call_provider: CallProvider = None,
+    ):
         self.push_service = push_service or ExpoPushService()
         self.sms_provider = sms_provider or get_sms_provider()
         self.call_provider = call_provider or get_call_provider()
@@ -104,7 +109,6 @@ class NotificationDispatcher:
         devices = dev_res.scalars().all()
 
         if not devices:
-            # If no active devices registered, mark as sent/completed with note or fallback
             notif.provider_message_id = "no_registered_devices"
             return
 
@@ -114,17 +118,21 @@ class NotificationDispatcher:
             messages.append({
                 "to": dev.push_token,
                 "title": payload.get("title", "OldyBuddy Alert"),
-                "body": payload.get("body", "Notification alert from OldyBuddy"),
+                "body": payload.get("body", "You have a new notification"),
+                "priority": payload.get("priority", "high"),
                 "data": payload,
             })
 
         results = await self.push_service.send_push_notifications(db, messages)
-        # Verify if any succeeded
+
         errors = [r for r in results if r.get("status") == "error"]
         if errors and len(errors) == len(results):
             raise RuntimeError(f"Push dispatch failed: {errors[0].get('error')}")
 
-        notif.provider_message_id = results[0].get("id") if results else "push_sent"
+        success_res = [r for r in results if r.get("status") == "ok"]
+        notif.provider_message_id = (
+            success_res[0].get("id") if success_res else (results[0].get("id") if results else "push_sent")
+        )
 
     async def _dispatch_sms(self, db: AsyncSession, notif: Notification) -> None:
         phone = None

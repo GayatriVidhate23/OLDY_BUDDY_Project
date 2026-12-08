@@ -41,7 +41,7 @@ def get_providers(
     ).lower().strip()
 
     if selected_type == "sarvam":
-        resolved_key = api_key or os.environ.get("SARVAM_API_KEY")
+        resolved_key = api_key if api_key is not None else os.environ.get("SARVAM_API_KEY")
         if not resolved_key:
             raise ProviderError("SARVAM_API_KEY environment variable or argument is required", provider_name="get_providers")
         return ProviderBundle(

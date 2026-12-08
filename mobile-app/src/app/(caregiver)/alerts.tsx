@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, Linking, Alert as RNAlert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { theme } from '../../theme';
 import { fetchApi } from '../../services/api';
 import { BigButton } from '../../components/BigButton';
 import { useAuth } from '../../store/auth';
+
 
 export default function CaregiverAlertsScreen() {
   const { elderId } = useLocalSearchParams<{ elderId: string }>();
@@ -65,6 +66,13 @@ export default function CaregiverAlertsScreen() {
     }
   };
 
+  const handleCallElder = (phone?: string) => {
+    const targetPhone = phone || '+919876543210';
+    Linking.openURL(`tel:${targetPhone}`).catch(() => {
+      RNAlert.alert('Call Elder', `Direct calling unavailable. Elder phone number is: ${targetPhone}`);
+    });
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Active Emergency & Alerts</Text>
@@ -100,6 +108,13 @@ export default function CaregiverAlertsScreen() {
                 ) : (
                   <>
                     <TouchableOpacity 
+                      style={styles.callElderBtn}
+                      onPress={() => handleCallElder(alert.elder_phone)}
+                    >
+                      <Text style={styles.callElderBtnText}>📞 Call Elder</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity 
                       style={styles.ackButton}
                       onPress={() => handleAcknowledge(alert.id)}
                     >
@@ -110,7 +125,7 @@ export default function CaregiverAlertsScreen() {
                       style={styles.resolveButton}
                       onPress={() => handleResolve(alert.id)}
                     >
-                      <Text style={styles.resolveButtonText}>Mark Resolved</Text>
+                      <Text style={styles.resolveButtonText}>Resolve</Text>
                     </TouchableOpacity>
                   </>
                 )}
@@ -119,6 +134,7 @@ export default function CaregiverAlertsScreen() {
           );
         })
       )}
+
 
       <BigButton 
         title="Back" 
@@ -234,30 +250,46 @@ const styles = StyleSheet.create({
     gap: theme.spacing.md,
     marginTop: theme.spacing.sm,
   },
+  callElderBtn: {
+    flex: 1.2,
+    backgroundColor: '#dc2626',
+    paddingVertical: 12,
+    borderRadius: theme.roundness,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  callElderBtnText: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
   ackButton: {
     flex: 1,
     backgroundColor: theme.colors.primary,
     paddingVertical: 12,
     borderRadius: theme.roundness,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   ackButtonText: {
     color: '#fff',
     fontWeight: 'bold',
-    fontSize: 15,
+    fontSize: 14,
   },
   resolveButton: {
-    flex: 1,
+    flex: 0.9,
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.border,
     paddingVertical: 12,
     borderRadius: theme.roundness,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   resolveButtonText: {
     color: theme.colors.text,
     fontWeight: 'bold',
-    fontSize: 15,
+    fontSize: 14,
   },
 });
+

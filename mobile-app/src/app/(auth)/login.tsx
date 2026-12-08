@@ -1,28 +1,58 @@
-import { useState } from 'react';
-import { View, Text, TextInput, StyleSheet, ActivityIndicator } from 'react-native';
+import { useState, useEffect } from 'react';
+import { View, Text, TextInput, StyleSheet, ActivityIndicator, TouchableOpacity, Modal, Alert, ScrollView } from 'react-native';
 import { theme } from '../../theme';
-import { useTranslation } from '../../i18n';
-import { BigButton } from '../../components/BigButton';
 import { useAuth } from '../../store/auth';
-import { fetchApi } from '../../services/api';
+import { fetchApi, getApiUrl, setCustomApiUrl } from '../../services/api';
 import { useRouter } from 'expo-router';
 
 export default function LoginScreen() {
-  const { t } = useTranslation();
   const { signIn } = useAuth();
   const router = useRouter();
 
-  const [roleMode, setRoleMode] = useState<'NONE' | 'ELDER' | 'CAREGIVER'>('NONE');
+  const [activeTab, setActiveTab] = useState<'CAREGIVER' | 'ELDER_CODE'>('CAREGIVER');
   const [pairingCode, setPairingCode] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('anjali@example.com');
+  const [password, setPassword] = useState('pass');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Server settings modal state
+  const [serverModalVisible, setServerModalVisible] = useState(false);
+  const [serverUrlInput, setServerUrlInput] = useState('');
+  const [activeServerUrl, setActiveServerUrl] = useState('');
+
+  useEffect(() => {
+    loadServerUrl();
+  }, []);
+
+  const loadServerUrl = async () => {
+    const url = await getApiUrl();
+    setActiveServerUrl(url);
+    setServerUrlInput(url);
+  };
+
+  const handleSaveServerUrl = async () => {
+    try {
+      await setCustomApiUrl(serverUrlInput.trim());
+      await loadServerUrl();
+      setServerModalVisible(false);
+      Alert.alert('Saved', 'Server address updated successfully.');
+    } catch (e: any) {
+      Alert.alert('Error', e.message || 'Failed to save server URL');
+    }
+  };
+
+  const handleResetServerUrl = async () => {
+    await setCustomApiUrl(null);
+    await loadServerUrl();
+    setServerModalVisible(false);
+    Alert.alert('Reset', 'Server address restored to default.');
+  };
 
   const handleElderLogin = async () => {
     setErrorMsg('');
     if (pairingCode.length !== 6) {
-      setErrorMsg('Code must be 6 digits.');
+      setErrorMsg('Pairing code must be 6 digits.');
       return;
     }
     setLoading(true);
@@ -32,9 +62,9 @@ export default function LoginScreen() {
         body: JSON.stringify({ code: pairingCode }),
       });
       await signIn(data.access_token, data.refresh_token);
-      // Redirection handled by auth guard
+      router.replace('/(elder)/home');
     } catch (e: any) {
-      setErrorMsg(e.message || 'I could not connect. Please try again, or call your family.');
+      setErrorMsg(e.message || 'Could not connect pairing code. Check server connection.');
     } finally {
       setLoading(false);
     }
@@ -60,145 +90,440 @@ export default function LoginScreen() {
         body: formData.toString(),
       });
       await signIn(data.access_token, data.refresh_token);
+      router.replace('/(caregiver)/home');
     } catch (e: any) {
-      setErrorMsg(e.message || 'Login failed. Please check your credentials.');
+      setErrorMsg(e.message || 'Login failed. Please check credentials or server connection.');
     } finally {
       setLoading(false);
     }
   };
 
-  if (roleMode === 'NONE') {
-    return (
-      <View style={styles.container}>
-        <Text style={styles.title}>{t('login')}</Text>
-        <BigButton 
-          title="I am an Elder" 
-          onPress={() => setRoleMode('ELDER')} 
-        />
-        <BigButton 
-          title="I am a Caregiver" 
-          onPress={() => setRoleMode('CAREGIVER')} 
-          variant="secondary"
-        />
-        <BigButton 
-          title="Change Language" 
-          onPress={() => router.replace('/(auth)/language')} 
-          variant="secondary"
-        />
-      </View>
-    );
-  }
-
-  if (roleMode === 'ELDER') {
-    return (
-      <View style={styles.container}>
-        <Text style={styles.title}>Enter your code</Text>
-        {errorMsg ? <Text style={styles.error}>{errorMsg}</Text> : null}
-        
-        <TextInput
-          style={styles.input}
-          placeholder="6-digit code"
-          value={pairingCode}
-          onChangeText={setPairingCode}
-          keyboardType="number-pad"
-          maxLength={6}
-          editable={!loading}
-          allowFontScaling={true}
-        />
-        
-        {loading ? (
-          <ActivityIndicator size="large" color={theme.colors.primary} style={styles.loader} />
-        ) : (
-          <>
-            <BigButton title="Submit" onPress={handleElderLogin} />
-            <BigButton title="Back" onPress={() => setRoleMode('NONE')} variant="secondary" />
-          </>
-        )}
-      </View>
-    );
-  }
-
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Caregiver Login</Text>
-      {errorMsg ? <Text style={styles.errorCaregiver}>{errorMsg}</Text> : null}
-      
-      <TextInput
-        style={styles.inputCaregiver}
-        placeholder="Email"
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
-        editable={!loading}
-        allowFontScaling={true}
-      />
-      <TextInput
-        style={styles.inputCaregiver}
-        placeholder="Password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        editable={!loading}
-        allowFontScaling={true}
-      />
-      
-      {loading ? (
-        <ActivityIndicator size="large" color={theme.colors.primary} style={styles.loader} />
-      ) : (
-        <>
-          <BigButton title="Login" onPress={handleCaregiverLogin} />
-          <BigButton title="Back" onPress={() => setRoleMode('NONE')} variant="secondary" />
-        </>
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
+      {/* Top Brand Banner */}
+      <View style={styles.header}>
+        <View style={styles.badgeRow}>
+          <View style={styles.pillBadge}>
+            <Text style={styles.pillWave}>📶</Text>
+            <Text style={styles.pillText}>Oldy Buddy</Text>
+          </View>
+        </View>
+        <Text style={styles.headerTitle}>Family Caregiver Portal</Text>
+        <Text style={styles.headerSub}>पालक किंवा कुटुंब लॉगिन</Text>
+      </View>
+
+      {/* Tabs */}
+      <View style={styles.tabContainer}>
+        <TouchableOpacity 
+          style={[styles.tabBtn, activeTab === 'CAREGIVER' && styles.tabBtnActive]}
+          onPress={() => { setActiveTab('CAREGIVER'); setErrorMsg(''); }}
+        >
+          <Text style={[styles.tabBtnText, activeTab === 'CAREGIVER' && styles.tabBtnTextActive]}>
+            Caregiver Login
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity 
+          style={[styles.tabBtn, activeTab === 'ELDER_CODE' && styles.tabBtnActive]}
+          onPress={() => { setActiveTab('ELDER_CODE'); setErrorMsg(''); }}
+        >
+          <Text style={[styles.tabBtnText, activeTab === 'ELDER_CODE' && styles.tabBtnTextActive]}>
+            Pairing Code
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Error message */}
+      {errorMsg ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{errorMsg}</Text>
+        </View>
+      ) : null}
+
+      {/* Caregiver Form */}
+      {activeTab === 'CAREGIVER' && (
+        <View style={styles.formCard}>
+          <Text style={styles.fieldLabel}>Email Address</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="e.g. anjali@example.com"
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            editable={!loading}
+          />
+
+          <Text style={styles.fieldLabel}>Password</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="e.g. pass"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            editable={!loading}
+          />
+
+          {loading ? (
+            <ActivityIndicator size="large" color={theme.colors.primary} style={styles.loader} />
+          ) : (
+            <>
+              <TouchableOpacity 
+                style={styles.primaryBtn} 
+                onPress={handleCaregiverLogin}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.primaryBtnText}>Sign In as Caregiver</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={styles.demoFillBtn}
+                onPress={() => { setEmail('anjali@example.com'); setPassword('pass'); }}
+              >
+                <Text style={styles.demoFillText}>Fill Demo Credentials (Anjali / pass)</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
       )}
-    </View>
+
+      {/* Pairing Code Form */}
+      {activeTab === 'ELDER_CODE' && (
+        <View style={styles.formCard}>
+          <Text style={styles.fieldLabel}>Enter 6-Digit Pairing Code</Text>
+          <Text style={styles.helperText}>Generated from your family member's caregiver app</Text>
+          <TextInput
+            style={styles.codeInput}
+            placeholder="123456"
+            value={pairingCode}
+            onChangeText={setPairingCode}
+            keyboardType="number-pad"
+            maxLength={6}
+            editable={!loading}
+          />
+
+          {loading ? (
+            <ActivityIndicator size="large" color={theme.colors.primary} style={styles.loader} />
+          ) : (
+            <TouchableOpacity 
+              style={styles.primaryBtn} 
+              onPress={handleElderLogin}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.primaryBtnText}>Connect Elder Device</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
+      {/* Return to Language Selection */}
+      <TouchableOpacity 
+        style={styles.backLinkBtn} 
+        onPress={() => router.replace('/(auth)/language')}
+      >
+        <Text style={styles.backLinkText}>← Back to Language Selection</Text>
+      </TouchableOpacity>
+
+      {/* Server Config Footer */}
+      <View style={styles.serverFooter}>
+        <Text style={styles.serverText} numberOfLines={1}>
+          Server: {activeServerUrl}
+        </Text>
+        <TouchableOpacity onPress={() => setServerModalVisible(true)} style={styles.serverButton}>
+          <Text style={styles.serverButtonText}>Change Server</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Modal for changing Server URL */}
+      <Modal visible={serverModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Configure Backend Server</Text>
+            <Text style={styles.modalSubtitle}>
+              Enter your live Cloudflare Tunnel URL or your PC's IP address (e.g., http://192.168.1.17:8000).
+            </Text>
+            <TextInput
+              style={styles.modalInput}
+              value={serverUrlInput}
+              onChangeText={setServerUrlInput}
+              placeholder="https://... or http://192.168.1.x:8000"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={[styles.modalBtn, styles.modalBtnSave]} onPress={handleSaveServerUrl}>
+                <Text style={styles.modalBtnText}>Save</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.modalBtn, styles.modalBtnReset]} onPress={handleResetServerUrl}>
+                <Text style={styles.modalBtnText}>Reset</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.modalBtn, styles.modalBtnCancel]} onPress={() => setServerModalVisible(false)}>
+                <Text style={styles.modalBtnCancelText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  scroll: {
     flex: 1,
-    backgroundColor: theme.colors.background,
-    justifyContent: 'center',
-    padding: theme.spacing.lg,
+    backgroundColor: '#FBF9F5',
   },
-  title: {
-    ...theme.typography.h1,
-    color: theme.colors.text,
+  container: {
+    padding: 24,
+    paddingTop: 54,
+    paddingBottom: 40,
+  },
+  header: {
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  badgeRow: {
+    marginBottom: 12,
+  },
+  pillBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F97316',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 16,
+    gap: 6,
+  },
+  pillWave: {
+    fontSize: 12,
+    color: '#FFFFFF',
+  },
+  pillText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  headerTitle: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#0D4744',
     textAlign: 'center',
-    marginBottom: theme.spacing.xl,
+    marginBottom: 4,
+  },
+  headerSub: {
+    fontSize: 15,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  tabContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    borderRadius: 14,
+    padding: 4,
+    marginBottom: 20,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: 10,
+  },
+  tabBtnActive: {
+    backgroundColor: '#FFFFFF',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+  },
+  tabBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  tabBtnTextActive: {
+    color: '#0D4744',
+    fontWeight: '700',
+  },
+  errorBox: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#F87171',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+  },
+  errorText: {
+    color: '#B91C1C',
+    fontSize: 14,
+    textAlign: 'center',
+    fontWeight: '500',
+  },
+  formCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    marginBottom: 24,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+    marginBottom: 6,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  helperText: {
+    fontSize: 13,
+    color: '#64748B',
+    marginBottom: 12,
   },
   input: {
-    ...theme.typography.h1,
-    borderWidth: 2,
-    borderColor: theme.colors.border,
-    borderRadius: theme.roundness,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.xl,
-    textAlign: 'center',
-    letterSpacing: 8,
-  },
-  inputCaregiver: {
-    ...theme.typography.body,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.roundness,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.md,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    padding: 14,
+    fontSize: 16,
+    color: '#0F172A',
+    marginBottom: 16,
   },
-  error: {
-    ...theme.typography.body,
-    color: theme.colors.error,
+  codeInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 2,
+    borderColor: '#0D4744',
+    borderRadius: 16,
+    padding: 16,
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#0D4744',
     textAlign: 'center',
-    marginBottom: theme.spacing.lg,
+    letterSpacing: 10,
+    marginBottom: 20,
   },
-  errorCaregiver: {
-    ...theme.typography.caption,
-    color: theme.colors.error,
-    textAlign: 'center',
-    marginBottom: theme.spacing.md,
+  primaryBtn: {
+    backgroundColor: '#0D4744',
+    paddingVertical: 15,
+    borderRadius: 14,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  primaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  demoFillBtn: {
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  demoFillText: {
+    color: '#F97316',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  backLinkBtn: {
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  backLinkText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0D4744',
   },
   loader: {
-    marginVertical: theme.spacing.xl,
-  }
+    marginVertical: 20,
+  },
+  serverFooter: {
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    alignItems: 'center',
+  },
+  serverText: {
+    fontSize: 12,
+    color: '#64748B',
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  serverButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 8,
+  },
+  serverButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0D4744',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  modalContent: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 24,
+    width: '100%',
+    maxWidth: 400,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 8,
+  },
+  modalSubtitle: {
+    fontSize: 13,
+    color: '#64748B',
+    marginBottom: 16,
+    lineHeight: 18,
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    padding: 12,
+    fontSize: 14,
+    marginBottom: 16,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  modalBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  modalBtnSave: {
+    backgroundColor: '#0D4744',
+  },
+  modalBtnReset: {
+    backgroundColor: '#64748B',
+  },
+  modalBtnCancel: {
+    backgroundColor: 'transparent',
+  },
+  modalBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  modalBtnCancelText: {
+    color: '#64748B',
+    fontWeight: '600',
+    fontSize: 14,
+  },
 });

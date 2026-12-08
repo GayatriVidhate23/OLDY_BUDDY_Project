@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { theme } from '../../theme';
 import { fetchApi } from '../../services/api';
 import { useAuth } from '../../store/auth';
+import { ElderBottomNav } from '../../components/ElderBottomNav';
 
 interface Message {
   id: number;
@@ -24,7 +25,7 @@ export default function ElderMessagesScreen() {
   const [sending, setSending] = useState(false);
   const [inputText, setInputText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<any>(null);
 
   const elderId = user?.id;
 
@@ -57,10 +58,11 @@ export default function ElderMessagesScreen() {
     if (!text) return;
     setSending(true);
     setErrorMsg('');
+    const isRequest = text.startsWith('🛒') || text.startsWith('🩺') || text.startsWith('🍲') || text.startsWith('💊') || text.toLowerCase().includes('need') || text.toLowerCase().includes('doctor') || text.toLowerCase().includes('grocer');
     try {
       await fetchApi(`/v1/elders/${elderId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ body: text, kind: 'text' }),
+        body: JSON.stringify({ body: text, kind: isRequest ? 'request' : 'text' }),
       });
       setInputText('');
       await loadMessages(false);
@@ -73,11 +75,13 @@ export default function ElderMessagesScreen() {
   };
 
   const quickReplies = [
-    '🚶‍♂️ Going for my 4 PM walk',
-    '✅ Completed my walk!',
+    '🛒 Need Groceries & Essentials',
+    '🩺 Need Doctor Appointment',
+    '🍲 Need Fresh Meal',
+    '💊 Need Medicine Refill',
     '📞 Please call me',
-    '💊 Took my medicine',
-    '💧 Need water',
+    '🚶‍♂️ Going for 4 PM walk',
+    '✅ Completed my walk!',
     '😊 Feeling good today',
     '👋 Hello family',
   ];
@@ -141,20 +145,29 @@ export default function ElderMessagesScreen() {
             <Text style={styles.emptyText}>No messages yet. Send a quick hello to your family!</Text>
           ) : (
             messages.map((m) => {
-              const isMe = m.sender_role === 'ELDER';
+              const isMe = m.sender_role?.toLowerCase() === 'elder' || m.sender_user_id === user?.id;
               const isUrgent = m.body.toLowerCase().includes('call me');
+              const isRequest = m.kind === 'request' || m.body.startsWith('🛒') || m.body.startsWith('🩺') || m.body.startsWith('🍲') || m.body.startsWith('💊');
               return (
                 <View 
                   key={m.id} 
                   style={[
                     styles.messageBubble, 
                     isMe ? styles.bubbleMe : styles.bubbleThem,
-                    isUrgent ? styles.urgentBubble : {}
+                    isUrgent ? styles.urgentBubble : {},
+                    isRequest ? styles.requestBubble : {}
                   ]}
                 >
-                  <Text style={[styles.senderLabel, isMe ? styles.textWhite : {}]}>
-                    {isMe ? 'You' : 'Caregiver / Family'}
-                  </Text>
+                  <View style={styles.bubbleHeaderRow}>
+                    <Text style={[styles.senderLabel, isMe ? styles.textWhite : {}]}>
+                      {isMe ? 'You (Elder)' : 'Caregiver / Family'}
+                    </Text>
+                    {isRequest && (
+                      <View style={styles.requestBadge}>
+                        <Text style={styles.requestBadgeText}>REQUEST</Text>
+                      </View>
+                    )}
+                  </View>
                   <Text style={[styles.messageBody, isMe ? styles.textWhite : {}]}>
                     {m.body}
                   </Text>
@@ -172,7 +185,7 @@ export default function ElderMessagesScreen() {
       <View style={styles.inputRow}>
         <TextInput
           style={styles.input}
-          placeholder="Type message here..."
+          placeholder="Type grocery or doctor request here..."
           value={inputText}
           onChangeText={setInputText}
           editable={!sending}
@@ -189,6 +202,8 @@ export default function ElderMessagesScreen() {
           )}
         </TouchableOpacity>
       </View>
+
+      <ElderBottomNav currentTab="chat" />
     </KeyboardAvoidingView>
   );
 }
@@ -284,6 +299,28 @@ const styles = StyleSheet.create({
   urgentBubble: {
     borderColor: theme.colors.error,
     borderWidth: 2,
+  },
+  requestBubble: {
+    borderColor: '#F59E0B',
+    borderWidth: 2,
+  },
+  bubbleHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+    gap: 8,
+  },
+  requestBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  requestBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#B45309',
   },
   senderLabel: {
     fontSize: 12,

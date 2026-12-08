@@ -17,15 +17,18 @@ async def seed():
         res_e = await db.execute(select(User).where(User.email == "sunita@oldybuddy.com"))
         elder = res_e.scalar_one_or_none()
         if not elder:
-            elder = User(email="sunita@oldybuddy.com", hashed_password=get_password_hash("elder"), full_name="Sunita Sharma", role=UserRole.ELDER)
+            elder = User(email="sunita@oldybuddy.com", hashed_password=get_password_hash("elder"), full_name="Sunita Sharma", phone_number="+919876543211", role=UserRole.ELDER)
             db.add(elder)
             await db.commit()
             await db.refresh(elder)
+        else:
+            elder.phone_number = "+919876543211"
 
         # Create or update Profile
         res_p = await db.execute(select(ElderProfile).where(ElderProfile.user_id == elder.id))
         profile = res_p.scalar_one_or_none()
         profile_data = {
+            "gender": "female",
             "age": 72,
             "location": "Nagpur, Maharashtra",
             "language": "Hindi",
@@ -53,16 +56,22 @@ async def seed():
             }
         }
         if not profile:
-            profile = ElderProfile(user_id=elder.id, preferences=profile_data, emergency_contact="Anjali Sharma (Daughter)")
+            profile = ElderProfile(user_id=elder.id, preferences=profile_data, emergency_contact="Anjali Sharma (Daughter) - +919876543210")
             db.add(profile)
         else:
             profile.preferences = profile_data
+            profile.emergency_contact = "Anjali Sharma (Daughter) - +919876543210"
 
         # Caregiver
         res_c = await db.execute(select(User).where(User.email == "anjali@example.com"))
         caregiver = res_c.scalar_one_or_none()
         if not caregiver:
-            caregiver = User(email="anjali@example.com", hashed_password=get_password_hash("pass"), full_name="Anjali Sharma", role=UserRole.CAREGIVER)
+            caregiver = User(email="anjali@example.com", hashed_password=get_password_hash("pass"), full_name="Anjali Sharma", phone_number="+919876543210", role=UserRole.CAREGIVER)
+            db.add(caregiver)
+            await db.commit()
+            await db.refresh(caregiver)
+        else:
+            caregiver.phone_number = "+919876543210"
             db.add(caregiver)
             await db.commit()
             await db.refresh(caregiver)

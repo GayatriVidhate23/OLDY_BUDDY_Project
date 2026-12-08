@@ -70,7 +70,7 @@ async def process_event(db: AsyncSession, elder_id: int, event_type: str, source
         if decision["severity"] == "EMERGENCY":
             db.add(Activity(elder_id=elder_id, activity_type="SOS", description="🚨 Emergency SOS Button Pressed", status="EMERGENCY"))
             for cg in caregivers:
-                db.add(Notification(channel="PUSH", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "🚨 SOS EMERGENCY: Elder needs help immediately!", "priority": "high"}))
+                db.add(Notification(channel="PUSH", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "🚨 SOS EMERGENCY!"}))
                 db.add(Notification(channel="SMS", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "🚨 SOS EMERGENCY: Elder pressed emergency button!"}))
                 db.add(Notification(channel="CALL", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "Automated SOS call: Emergency alert"}))
         elif decision["severity"] == "WARNING":
@@ -95,7 +95,7 @@ async def escalate_alerts(db: AsyncSession, current_time: datetime = None):
             alert.next_escalation_time = current_time + timedelta(seconds=180)
             caregivers = await get_elder_caregivers(db, alert.elder_id)
             for cg in caregivers:
-                db.add(Notification(channel="PUSH", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "URGENT", "priority": "high"}))
+                db.add(Notification(channel="PUSH", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "URGENT: Unacknowledged Emergency Alert!"}))
                 db.add(Notification(channel="SMS", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "URGENT ALARM"}))
                 db.add(Notification(channel="CALL", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "Automated call"}))
         elif alert.escalation_stage == 1:
@@ -112,6 +112,6 @@ async def escalate_alerts(db: AsyncSession, current_time: datetime = None):
             alert.next_escalation_time = current_time + timedelta(minutes=5)
             caregivers = await get_elder_caregivers(db, alert.elder_id)
             for cg in caregivers:
-                db.add(Notification(channel="PUSH", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "Call 112"}))
+                db.add(Notification(channel="PUSH", recipient_id=cg.id, alert_id=alert.id, payload={"msg": "EMERGENCY UNACKNOWLEDGED"}))
         elif alert.escalation_stage >= 8:
             alert.next_escalation_time = None

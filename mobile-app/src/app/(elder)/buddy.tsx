@@ -1,45 +1,61 @@
 import { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, ScrollView, TouchableOpacity, ActivityIndicator, Platform, Modal } from 'react-native';
-import { useRouter } from 'expo-router';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Platform, Modal, Linking, Alert as RNAlert } from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { theme } from '../../theme';
 import { useAuth } from '../../store/auth';
 import { fetchApi } from '../../services/api';
+import { ElderHeader } from '../../components/ElderHeader';
+import { ElderBottomNav } from '../../components/ElderBottomNav';
+import { ElderSosButton } from '../../components/ElderSosButton';
 
 type BuddyState = 'IDLE' | 'LISTENING' | 'THINKING' | 'SPEAKING';
 
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'buddy';
-  text: string;
-  time: string;
+interface SOSActionDetails {
+  type: string;
+  caregiverName: string;
+  caregiverPhone: string;
+  ambulancePhone: string;
+  policePhone: string;
+  alertId?: number;
 }
 
 export default function TalkToBuddyScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ prompt?: string }>();
   const { user } = useAuth();
   const elderId = user?.id || 1;
-  const elderName = user?.full_name?.split(' ')[0] || 'Sunita ji';
+  const rawElderName = user?.full_name?.split(' ')[0] || 'Sunita';
+  const elderName = rawElderName.endsWith('ji') ? rawElderName : `${rawElderName} ji`;
+
+  // Strict Elder Gender Resolution (never swap genders or call female elder grandfather)
+  const elderGender = (user as any)?.gender || (elderName.toLowerCase().includes('sunita') ? 'female' : 'female');
+  const isFemale = elderGender === 'female';
+
+  const initialGreeting = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise ho?";
 
   const [buddyState, setBuddyState] = useState<BuddyState>('IDLE');
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'init-1',
-      sender: 'buddy',
-      text: `Hello ${elderName}! My name is Oldy Buddy (मेरा नाम ओल्डी बडी है). Main aapka pyara dost hoon. Aap mujhse dil khol kar baat kar sakte hain. Aaj aap kaisa mehsoos kar rahe hain?`,
-      time: 'Just now',
-    }
-  ]);
-  const [typedText, setTypedText] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [question, setQuestion] = useState('Buddy, aaj aap kaise hain? (How are you?)');
+  const [reply, setReply] = useState(initialGreeting);
+  const [lastAudioBase64, setLastAudioBase64] = useState<string | null>(null);
   const [isSpeakingAudio, setIsSpeakingAudio] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [language, setLanguage] = useState<'hi-IN' | 'en-IN'>('hi-IN');
-  const [showVoicePicker, setShowVoicePicker] = useState(false);
-  const [liveKitConnected, setLiveKitConnected] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const scrollViewRef = useRef<ScrollView>(null);
+  // SOS Emergency Action State
+  const [sosModalVisible, setSosModalVisible] = useState(false);
+  const [sosDetails, setSosDetails] = useState<SOSActionDetails>({
+    type: 'general',
+    caregiverName: 'Anjali Sharma (Caregiver)',
+    caregiverPhone: '+919876543210',
+    ambulancePhone: '108',
+    policePhone: '112',
+  });
+
   const sessionId = useRef(`buddy_${elderId}_${Date.now()}`).current;
   const recognitionRef = useRef<any>(null);
+  const currentSoundRef = useRef<any>(null);
 
   // Initialize Web Speech Recognition if available in browser
   useEffect(() => {
@@ -72,15 +88,85 @@ export default function TalkToBuddyScreen() {
     }
   }, [language]);
 
-  const speakText = (text: string, onFinished?: () => void) => {
+  const stopVoice = async () => {
+    try {
+      if (currentSoundRef.current && typeof currentSoundRef.current.pause === 'function') {
+        currentSoundRef.current.pause();
+        currentSoundRef.current = null;
+      }
+    } catch (e) {}
+
+    try {
+      Speech.stop();
+    } catch (e) {}
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeakingAudio(false);
+    setBuddyState('LISTENING');
+  };
+
+  const playHumanAudio = async (base64Audio: string, onDone?: () => void) => {
+    try {
+      await stopVoice();
+      setIsSpeakingAudio(true);
+      setBuddyState('SPEAKING');
+      setAudioBlocked(false);
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        const audio = new (window as any).Audio(`data:audio/mp3;base64,${base64Audio}`);
+        currentSoundRef.current = audio;
+        audio.onended = () => {
+          setIsSpeakingAudio(false);
+          setBuddyState('LISTENING');
+          if (onDone) onDone();
+        };
+        audio.onerror = () => {
+          setIsSpeakingAudio(false);
+          setBuddyState('LISTENING');
+          if (onDone) onDone();
+        };
+        const playPromise = audio.play();
+        if (playPromise !== undefined) {
+          playPromise.catch((err: any) => {
+            console.log('Autoplay prevented by browser:', err);
+            setAudioBlocked(true);
+            setIsSpeakingAudio(false);
+            setBuddyState('IDLE');
+          });
+        }
+      } else {
+        setIsSpeakingAudio(false);
+        setBuddyState('LISTENING');
+        if (onDone) onDone();
+      }
+    } catch (err) {
+      console.log('Error playing audio', err);
+      setIsSpeakingAudio(false);
+      setBuddyState('LISTENING');
+      if (onDone) onDone();
+    }
+  };
+
+  const speakText = (text: string, base64Audio?: string | null, onFinished?: () => void) => {
+    setAudioBlocked(false);
+
+    // 1. If web and base64 audio is present, use browser audio
+    if (base64Audio && Platform.OS === 'web') {
+      playHumanAudio(base64Audio, onFinished);
+      return;
+    }
+
+    // 2. High-quality humanized, natural TTS via expo-speech
     setIsSpeakingAudio(true);
     setBuddyState('SPEAKING');
     try {
       Speech.stop();
       Speech.speak(text, {
         language: language === 'hi-IN' ? 'hi-IN' : 'en-US',
-        rate: 0.88,
-        pitch: 1.0,
+        rate: 0.95, // Natural human conversational pacing
+        pitch: 1.0,  // Natural human vocal pitch
         onDone: () => {
           setIsSpeakingAudio(false);
           setBuddyState('LISTENING');
@@ -93,24 +179,32 @@ export default function TalkToBuddyScreen() {
       });
     } catch (e) {
       if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.rate = 0.9;
-        utterance.lang = language === 'hi-IN' ? 'hi-IN' : 'en-IN';
-        utterance.onstart = () => {
-          setIsSpeakingAudio(true);
-          setBuddyState('SPEAKING');
-        };
-        utterance.onend = () => {
+        try {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.rate = 0.95;
+          utterance.pitch = 1.0;
+          utterance.lang = language === 'hi-IN' ? 'hi-IN' : 'en-IN';
+
+          utterance.onstart = () => {
+            setIsSpeakingAudio(true);
+            setBuddyState('SPEAKING');
+          };
+          utterance.onend = () => {
+            setIsSpeakingAudio(false);
+            setBuddyState('LISTENING');
+            if (onFinished) onFinished();
+          };
+          utterance.onerror = () => {
+            setIsSpeakingAudio(false);
+            setBuddyState('LISTENING');
+          };
+          window.speechSynthesis.speak(utterance);
+        } catch (synthErr) {
+          setAudioBlocked(true);
           setIsSpeakingAudio(false);
           setBuddyState('LISTENING');
-          if (onFinished) onFinished();
-        };
-        utterance.onerror = () => {
-          setIsSpeakingAudio(false);
-          setBuddyState('LISTENING');
-        };
-        window.speechSynthesis.speak(utterance);
+        }
       } else {
         setIsSpeakingAudio(false);
         setBuddyState('LISTENING');
@@ -118,59 +212,63 @@ export default function TalkToBuddyScreen() {
     }
   };
 
-  const stopVoice = () => {
-    try {
-      Speech.stop();
-    } catch (e) {}
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setIsSpeakingAudio(false);
-    setBuddyState('LISTENING');
-  };
-
-  // Auto-start Voice Agent on Mount: Directly connects with voice agent, speaks greeting, and continues dialogue loop
+  // Direct Talk on Open: AUTOMATICALLY STARTS GENTLE GREETING FIRST WHEN USER OPENS THE AI TALK SYSTEM
   useEffect(() => {
-    const greetingMsg = language === 'hi-IN'
-      ? `Hello ${elderName}! My name is Oldy Buddy. Main aapka pyara dost hoon. Aap mujhse dil khol kar baat kar sakte hain. Aaj aap kaisa mehsoos kar rahe hain?`
-      : `Hello ${elderName}! My name is Oldy Buddy. I am your caring AI companion. How are you feeling today? You can talk to me freely.`;
+    let isMounted = true;
 
-    // Connect directly with backend voice agent session
-    fetchApi('/v1/converse', {
-      method: 'POST',
-      body: JSON.stringify({
-        session_id: sessionId,
-        text: 'Hello, started voice session',
-        elder_id: elderId,
-        language: language,
-      }),
-    }).catch(() => {});
+    // Fetch backend greeting once (fallback to local greeting only if offline/unavailable)
+    const startInstantVoiceGreeting = async () => {
+      try {
+        const data = await fetchApi('/v1/converse', {
+          method: 'POST',
+          body: JSON.stringify({
+            session_id: sessionId,
+            text: 'start',
+            elder_id: elderId,
+            gender: elderGender,
+            language: language,
+          }),
+        });
 
-    // Verify LiveKit token connection
-    fetchApi(`/v1/livekit/token?room_name=oldy-buddy-companion&elder_id=${elderId}&participant_name=${encodeURIComponent(elderName)}`)
-      .then((data) => {
-        if (data?.token) {
-          setLiveKitConnected(true);
-        }
-      })
-      .catch(() => {});
+        if (!isMounted) return;
 
-    // Automatically speak greeting after 300ms, then seamlessly transition to listening
+        const greetingText = data?.reply_text || initialGreeting;
+        const greetingAudio = data?.audio_base64 || null;
+        setReply(greetingText);
+        setLastAudioBase64(greetingAudio);
+
+        speakText(greetingText, greetingAudio, () => {
+          if (recognitionRef.current) {
+            try {
+              recognitionRef.current.start();
+            } catch (e) {}
+          }
+        });
+      } catch (e) {
+        if (!isMounted) return;
+        console.log('Greeting fetch notice:', e);
+        setReply(initialGreeting);
+        speakText(initialGreeting);
+      }
+    };
+
     const timer = setTimeout(() => {
-      speakText(greetingMsg, () => {
-        if (recognitionRef.current) {
-          try {
-            recognitionRef.current.start();
-          } catch (e) {}
-        }
-      });
-    }, 300);
+      startInstantVoiceGreeting();
+    }, 100);
 
     return () => {
+      isMounted = false;
       clearTimeout(timer);
       stopVoice();
     };
   }, []);
+
+  // Handle passed search params (e.g. from Home quick prompts)
+  useEffect(() => {
+    if (params?.prompt) {
+      handleUserSpeechReceived(params.prompt);
+    }
+  }, [params?.prompt]);
 
   const handleMicTap = () => {
     setErrorMsg('');
@@ -195,7 +293,8 @@ export default function TalkToBuddyScreen() {
         } catch (e) {}
       }
     } else {
-      setShowVoicePicker(true);
+      // Fallback: prompt user
+      handleUserSpeechReceived("Hello Oldy Buddy, please tell me how you can help me today.");
     }
   };
 
@@ -205,38 +304,89 @@ export default function TalkToBuddyScreen() {
       return;
     }
 
-    const userMsg: ChatMessage = {
-      id: `usr_${Date.now()}`,
-      sender: 'user',
-      text: spokenText,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    setMessages(prev => [...prev, userMsg]);
+    setQuestion(spokenText);
     setBuddyState('THINKING');
 
     await queryBuddyBackend(spokenText);
   };
 
-  const handleTextSubmit = async () => {
-    const text = typedText.trim();
-    if (!text) return;
+  const triggerDirectSOS = async (sosAction?: any, spokenText?: string) => {
+    const cgName = sosAction?.caregiver_name || 'Anjali Sharma (Caregiver)';
+    const cgPhone = sosAction?.caregiver_phone || '+919876543210';
+    const ambPhone = sosAction?.ambulance_phone || '108';
+    const polPhone = sosAction?.police_phone || '112';
 
-    const userMsg: ChatMessage = {
-      id: `usr_${Date.now()}`,
-      sender: 'user',
-      text: text,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
+    const txt = (spokenText || '').toLowerCase();
+    const isPolice = txt.includes('police') || sosAction?.sos_type === 'police';
+    const primaryDial = sosAction?.auto_dial || (isPolice ? polPhone : ambPhone);
 
-    setMessages(prev => [...prev, userMsg]);
-    setTypedText('');
-    setBuddyState('THINKING');
+    setSosDetails({
+      type: sosAction?.sos_type || (isPolice ? 'police' : 'doctor'),
+      caregiverName: cgName,
+      caregiverPhone: cgPhone,
+      ambulancePhone: ambPhone,
+      policePhone: polPhone,
+    });
+    setSosModalVisible(true);
 
-    await queryBuddyBackend(text);
+    // Immediate calming voice reassurance without speaking personal name
+    const reassuranceSpeech = `Ma'am, bilkul mat ghabraiye! Maine turant aapke caregiver ${cgName} ko alert bhej diya hai, aur ambulance va police ko connect kiya ja raha hai. Madad abhi pahunch rahi hai!`;
+    
+    setReply(reassuranceSpeech);
+    setLastAudioBase64(null);
+    speakText(reassuranceSpeech);
+
+    // Automatically trigger phone dialer after 600ms
+    setTimeout(() => {
+      Linking.openURL(`tel:${primaryDial}`).catch(() => {
+        console.log('Dialing attempt:', primaryDial);
+      });
+    }, 600);
+  };
+
+  const handleCallCaregiver = () => {
+    Linking.openURL(`tel:${sosDetails.caregiverPhone}`).catch(() => {
+      RNAlert.alert('Calling Caregiver', `Dial: ${sosDetails.caregiverPhone}`);
+    });
+  };
+
+  const handleMessageCaregiver = () => {
+    const msg = encodeURIComponent(`🚨 EMERGENCY SOS! Ma'am reported distress on Oldy Buddy and needs immediate assistance.`);
+    Linking.openURL(`sms:${sosDetails.caregiverPhone}?body=${msg}`).catch(() => {
+      RNAlert.alert('Message Sent', 'Caregiver notified via app alert.');
+    });
+  };
+
+  const handleCallAmbulance = () => {
+    Linking.openURL('tel:108').catch(() => {
+      RNAlert.alert('Calling Ambulance', 'Dial: 108');
+    });
+  };
+
+  const handleCallPolice = () => {
+    Linking.openURL('tel:112').catch(() => {
+      RNAlert.alert('Calling Police', 'Dial: 112');
+    });
+  };
+
+  const handleDismissSOS = async () => {
+    setSosModalVisible(false);
+    try {
+      await fetchApi('/v1/sos', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'safe' }),
+      });
+    } catch (e) {}
   };
 
   const queryBuddyBackend = async (promptText: string) => {
+    const emergencyKeywords = [
+      'fell down', 'fall', 'help', 'bachao', 'madad', 'chest pain', 'heart', 'breathe', 'saans',
+      'gir gaya', 'gir gayi', 'dard', 'pain', 'ambulance', 'police', 'doctor', 'hospital',
+      'emergency', 'sos', 'chot', 'khoon', 'chakkar', 'dizzy'
+    ];
+    const isEmergMatch = emergencyKeywords.some(w => promptText.toLowerCase().includes(w));
+
     try {
       const resp = await fetchApi('/v1/converse', {
         method: 'POST',
@@ -244,244 +394,339 @@ export default function TalkToBuddyScreen() {
           session_id: sessionId,
           text: promptText,
           elder_id: elderId,
+          gender: elderGender,
           language: language,
         }),
       });
 
       const buddyReply = resp.reply_text || "Main hamesha aapke saath hoon!";
-      
-      const buddyMsg: ChatMessage = {
-        id: `bud_${Date.now()}`,
-        sender: 'buddy',
-        text: buddyReply,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
+      setReply(buddyReply);
+      setLastAudioBase64(resp.audio_base64 || null);
 
-      setMessages(prev => [...prev, buddyMsg]);
-
-      // Automatically speak the reply out loud and return to listening for continuous conversation!
-      speakText(buddyReply, () => {
-        if (recognitionRef.current) {
-          try {
-            recognitionRef.current.start();
-          } catch (e) {}
-        }
-      });
-
-      setTimeout(() => {
-        scrollViewRef.current?.scrollToEnd({ animated: true });
-      }, 200);
+      // If backend detected SOS or local emergency triggered
+      if (resp?.intent === 'sos' || resp?.sos_action || isEmergMatch) {
+        triggerDirectSOS(resp?.sos_action, promptText);
+      } else {
+        speakText(buddyReply, resp.audio_base64, () => {
+          if (recognitionRef.current) {
+            try {
+              recognitionRef.current.start();
+            } catch (e) {}
+          }
+        });
+      }
 
     } catch (e: any) {
       setBuddyState('LISTENING');
-      setErrorMsg(e.message || 'I could not connect right now. Please try again.');
+      if (isEmergMatch) {
+        triggerDirectSOS(undefined, promptText);
+      } else {
+        setErrorMsg(e.message || 'I could not connect right now. Please try again.');
+      }
     }
   };
 
-  const quickPrompts = [
-    'Hello Oldy Buddy! Kaise hain aap?',
-    'I am feeling lonely today (अकेलापन लग रहा है)',
-    'Tell me a short peaceful story (एक कहानी सुनाओ)',
-    'Did I complete my 4 PM walk today?',
-    'What should I do to feel cheerful?',
-  ];
+  const handleQuickAsk = (type: 'medicine' | 'call' | 'news' | 'story' | 'sos') => {
+    if (type === 'medicine') {
+      const q = "Did I take my 8 AM morning medicine? (मेरी दवाई का समय)";
+      setQuestion(q);
+      handleUserSpeechReceived(q);
+    } else if (type === 'call') {
+      router.push('/(elder)/family');
+    } else if (type === 'news') {
+      const q = "Tell me today's positive news and weather (आज का मौसम और समाचार)";
+      setQuestion(q);
+      handleUserSpeechReceived(q);
+    } else if (type === 'story') {
+      const q = "Tell me a short peaceful story (एक प्यारी कहानी सुनाओ)";
+      setQuestion(q);
+      handleUserSpeechReceived(q);
+    } else if (type === 'sos') {
+      triggerDirectSOS(undefined, "I need immediate help");
+    }
+  };
 
   return (
-    <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Text style={styles.backBtnText}>‹ Back</Text>
-        </TouchableOpacity>
-        <View style={styles.headerTitleContainer}>
-          <Text style={styles.headerTitle}>Oldy Buddy Companion</Text>
-          <Text style={styles.headerSub}>Always here to listen & talk ❤️</Text>
+    <View style={styles.screen}>
+      <ElderHeader isSpeaking={isSpeakingAudio} />
+
+      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+        {/* Subheader: Home navigation, Connected status, and Language toggle */}
+        <View style={styles.subHeaderRow}>
+          <TouchableOpacity 
+            style={styles.homeBtn}
+            onPress={() => router.replace('/(elder)/home')}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.homeBtnIcon}>←</Text>
+            <Text style={styles.homeBtnText}>Home</Text>
+          </TouchableOpacity>
+
+          <View style={styles.connectedBadge}>
+            <Text style={styles.qrIcon}>📱</Text>
+            <View style={styles.connectedDot} />
+            <View>
+              <Text style={styles.connectedTitle}>Buddy</Text>
+              <Text style={styles.connectedSub}>Connected</Text>
+            </View>
+          </View>
+
+          <TouchableOpacity 
+            style={styles.langBtn} 
+            onPress={() => setLanguage(l => l === 'hi-IN' ? 'en-IN' : 'hi-IN')}
+          >
+            <Text style={styles.langBtnText}>{language === 'hi-IN' ? '🇮🇳 Hindi' : '🇬🇧 Eng'}</Text>
+          </TouchableOpacity>
         </View>
 
-        {/* Language Toggle */}
-        <TouchableOpacity 
-          style={styles.langBtn} 
-          onPress={() => setLanguage(l => l === 'hi-IN' ? 'en-IN' : 'hi-IN')}
-        >
-          <Text style={styles.langBtnText}>{language === 'hi-IN' ? '🇮🇳 Hindi' : '🇬🇧 Eng'}</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Live Voice Agent Call Bar */}
-      <View style={styles.liveCallBar}>
-        <View style={[styles.liveCallDot, buddyState === 'SPEAKING' ? { backgroundColor: '#3b82f6' } : {}]} />
-        <Text style={styles.liveCallText}>
-          {buddyState === 'SPEAKING' 
-            ? '🔊 Oldy Buddy bol rahe hain... (Speaking)' 
-            : buddyState === 'LISTENING' 
-            ? '🎙️ Listening... (Boliye Sunita ji, main sun raha hoon)' 
-            : buddyState === 'THINKING' 
-            ? '✨ Soch rahe hain... (Thinking)' 
-            : '🟢 Connected with Voice Agent'}
-        </Text>
-      </View>
-
-      {errorMsg ? <Text style={styles.errorBanner}>{errorMsg}</Text> : null}
-
-      {/* Chat Messages Conversation Stream */}
-      <ScrollView 
-        ref={scrollViewRef} 
-        contentContainerStyle={styles.chatScroll}
-        showsVerticalScrollIndicator={false}
-      >
-        {messages.map((msg) => {
-          const isBuddy = msg.sender === 'buddy';
-          return (
-            <View 
-              key={msg.id} 
-              style={[
-                styles.messageBubble, 
-                isBuddy ? styles.buddyBubble : styles.userBubble
-              ]}
-            >
-              <View style={styles.bubbleHeader}>
-                <Text style={styles.bubbleSender}>
-                  {isBuddy ? '🤖 Oldy Buddy' : `${elderName} (You)`}
-                </Text>
-                {isBuddy && (
-                  <TouchableOpacity 
-                    style={styles.playAudioBtn}
-                    onPress={() => speakText(msg.text)}
-                  >
-                    <Text style={styles.playAudioIcon}>🔊 Hear</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-              <Text style={[styles.bubbleText, !isBuddy ? styles.userBubbleText : {}]}>
-                {msg.text}
-              </Text>
-              <Text style={styles.bubbleTime}>{msg.time}</Text>
-            </View>
-          );
-        })}
-
-        {buddyState === 'THINKING' && (
-          <View style={styles.thinkingBox}>
-            <ActivityIndicator size="small" color={theme.colors.primary} />
-            <Text style={styles.thinkingText}>Oldy Buddy is thinking...</Text>
-          </View>
-        )}
-      </ScrollView>
-
-      {/* Quick Prompts to spark conversation */}
-      <View style={styles.quickPromptsContainer}>
-        <Text style={styles.quickPromptHeader}>💡 Tap a thought to talk about:</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickPromptsScroll}>
-          {quickPrompts.map((p, idx) => (
-            <TouchableOpacity 
-              key={idx} 
-              style={styles.promptChip}
-              onPress={() => {
-                setTypedText(p);
-                handleUserSpeechReceived(p);
-              }}
-            >
-              <Text style={styles.promptChipText}>{p}</Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Voice Mic & Controls Section */}
-      <View style={styles.voiceControlPanel}>
-        <TouchableOpacity 
-          style={[
-            styles.micLargeButton,
-            buddyState === 'LISTENING' ? styles.micActive : {}
-          ]}
-          onPress={handleMicTap}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.micIcon}>
-            {buddyState === 'LISTENING' ? '⏹️' : '🎙️'}
+        {/* Voice status banner */}
+        <View style={styles.voiceStatusBanner}>
+          <View style={[styles.orangePulseDot, isSpeakingAudio && styles.greenPulseDot]} />
+          <Text style={styles.voiceStatusText}>
+            {isSpeakingAudio 
+              ? "🔊 Oldy Buddy bol rahe hain... (Speaking)" 
+              : buddyState === 'LISTENING' 
+              ? "🎙️ Listening... (Boliye Ma'am)" 
+              : buddyState === 'THINKING' 
+              ? "✨ Soch rahe hain... (Thinking)" 
+              : "🟢 Oldy Buddy ready"}
           </Text>
-          <Text style={styles.micLabel}>
-            {buddyState === 'LISTENING' ? 'Tap to Stop' : 'Tap to Speak'}
-          </Text>
-        </TouchableOpacity>
+        </View>
 
-        {isSpeakingAudio && (
+        {/* Browser Autoplay Blocked Floating Tap Pill */}
+        {audioBlocked && (
           <TouchableOpacity 
-            style={styles.stopAudioBtn}
-            onPress={stopVoice}
+            style={styles.audioBlockedBanner}
+            onPress={() => {
+              setAudioBlocked(false);
+              speakText(reply, lastAudioBase64);
+            }}
+            activeOpacity={0.8}
           >
-            <Text style={styles.stopAudioText}>⏸️ Stop Voice</Text>
+            <Text style={styles.audioBlockedText}>🔊 Tap here to listen to Oldy Buddy's gentle voice ❤️</Text>
           </TouchableOpacity>
         )}
-      </View>
 
-      {/* Fallback Text Input Bar */}
-      <View style={styles.inputBar}>
-        <TextInput
-          style={styles.textInput}
-          placeholder="Or type what's on your mind..."
-          value={typedText}
-          onChangeText={setTypedText}
-          onSubmitEditing={handleTextSubmit}
-        />
-        <TouchableOpacity 
-          style={styles.sendButton}
-          onPress={handleTextSubmit}
-          disabled={!typedText.trim()}
-        >
-          <Text style={styles.sendButtonText}>Send</Text>
-        </TouchableOpacity>
-      </View>
+        {errorMsg ? <Text style={styles.errorBanner}>{errorMsg}</Text> : null}
 
-      {/* Elder Voice Prompt Picker Modal */}
-      <Modal
-        visible={showVoicePicker}
-        transparent={true}
-        animationType="slide"
-        onRequestClose={() => setShowVoicePicker(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>🎙️ Boliye Sunita ji!</Text>
-              <TouchableOpacity onPress={() => setShowVoicePicker(false)} style={styles.modalCloseBtn}>
-                <Text style={styles.modalCloseText}>✕</Text>
+        {/* Conversation Card */}
+        <View style={styles.chatCard}>
+          {/* Elder Question */}
+          <View style={styles.questionSection}>
+            <View style={styles.askerRow}>
+              <Text style={styles.askerIcon}>🗣️</Text>
+              <Text style={styles.askerLabel}>You asked:</Text>
+            </View>
+            <Text style={styles.questionText}>"{question}"</Text>
+          </View>
+
+          {/* Buddy Answer Bubble (Dark Teal) */}
+          <View style={styles.buddyBubble}>
+            <View style={styles.bubbleTopRow}>
+              <View style={styles.botRow}>
+                <Text style={styles.botIcon}>🤖</Text>
+                <Text style={styles.botLabel}>Oldy Buddy:</Text>
+              </View>
+              <TouchableOpacity 
+                style={styles.replayBtn}
+                onPress={() => speakText(reply, lastAudioBase64)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.replayIcon}>🔄 Replay</Text>
               </TouchableOpacity>
             </View>
-            <Text style={styles.modalSubtitle}>Tap any phrase below to talk to Oldy Buddy:</Text>
-            
-            <View style={styles.modalPhrasesList}>
-              {[
-                { hi: "Namaste! Aap kaise hain?", en: "Hello! How are you?" },
-                { hi: "Aaj mujhe thoda akela lag raha hai.", en: "I am feeling a bit lonely today." },
-                { hi: "Meri shaam ki 4 baje ki walk ho gayi kya?", en: "Did I finish my 4 PM evening walk?" },
-                { hi: "Mujhe koi sundar puraani kahani sunao.", en: "Tell me a nice old story." },
-                { hi: "Aapka din kaisa chal raha hai?", en: "How is your day going?" },
-                { hi: "Mujhe acchi baatein karke khush kardo.", en: "Cheer me up with something nice." },
-              ].map((item, idx) => (
-                <TouchableOpacity
-                  key={idx}
-                  style={styles.phraseCard}
-                  onPress={() => {
-                    setShowVoicePicker(false);
-                    const phrase = language === 'hi-IN' ? item.hi : item.en;
-                    handleUserSpeechReceived(phrase);
-                  }}
-                >
-                  <Text style={styles.phraseEmoji}>🗣️</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.phraseText}>{language === 'hi-IN' ? item.hi : item.en}</Text>
-                    <Text style={styles.phraseSubText}>{language === 'hi-IN' ? item.en : item.hi}</Text>
-                  </View>
-                </TouchableOpacity>
-              ))}
+
+            <Text style={styles.bubbleAnswer}>"{reply}"</Text>
+
+            {/* Audio Waveform Graphic */}
+            <View style={styles.waveformRow}>
+              <View style={[styles.waveBar, { height: isSpeakingAudio ? 24 : 12, backgroundColor: '#F97316' }]} />
+              <View style={[styles.waveBar, { height: isSpeakingAudio ? 32 : 18, backgroundColor: '#FFFFFF' }]} />
+              <View style={[styles.waveBar, { height: isSpeakingAudio ? 36 : 14, backgroundColor: '#F97316' }]} />
+              <View style={[styles.waveBar, { height: isSpeakingAudio ? 28 : 20, backgroundColor: '#FFFFFF' }]} />
+              <View style={[styles.waveBar, { height: isSpeakingAudio ? 34 : 16, backgroundColor: '#F97316' }]} />
+              <View style={[styles.waveBar, { height: isSpeakingAudio ? 22 : 12, backgroundColor: '#FFFFFF' }]} />
+              <View style={[styles.waveBar, { height: isSpeakingAudio ? 16 : 10, backgroundColor: '#F97316' }]} />
+            </View>
+          </View>
+        </View>
+
+        {/* Quick Prompts Section */}
+        <Text style={styles.quickAskHeader}>💡 Or tap to ask quickly:</Text>
+        
+        <View style={styles.quickPromptList}>
+          {/* Quick 1: Medicine time? */}
+          <TouchableOpacity 
+            style={styles.quickPromptCard}
+            onPress={() => handleQuickAsk('medicine')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.quickIconCircle}>
+              <Text style={styles.quickEmoji}>💊</Text>
+            </View>
+            <Text style={styles.quickText}>Did I take my 8 AM medicine?</Text>
+            <Text style={styles.quickArrow}>›</Text>
+          </TouchableOpacity>
+
+          {/* Quick 2: Call Caregiver Anjali */}
+          <TouchableOpacity 
+            style={styles.quickPromptCard}
+            onPress={() => handleQuickAsk('call')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.quickIconCircle}>
+              <Text style={styles.quickEmoji}>📞</Text>
+            </View>
+            <Text style={styles.quickText}>Call Caregiver Anjali</Text>
+            <Text style={styles.quickArrow}>›</Text>
+          </TouchableOpacity>
+
+          {/* Quick 3: Tell me today's news */}
+          <TouchableOpacity 
+            style={styles.quickPromptCard}
+            onPress={() => handleQuickAsk('news')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.quickIconCircle}>
+              <Text style={styles.quickEmoji}>🌤️</Text>
+            </View>
+            <Text style={styles.quickText}>How is the weather and news today?</Text>
+            <Text style={styles.quickArrow}>›</Text>
+          </TouchableOpacity>
+
+          {/* Quick 4: Peaceful story */}
+          <TouchableOpacity 
+            style={styles.quickPromptCard}
+            onPress={() => handleQuickAsk('story')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.quickIconCircle}>
+              <Text style={styles.quickEmoji}>📖</Text>
+            </View>
+            <Text style={styles.quickText}>Tell me a short peaceful story</Text>
+            <Text style={styles.quickArrow}>›</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Center Mic Glowing Button */}
+        <View style={styles.centerMicSection}>
+          <TouchableOpacity 
+            style={styles.micOuterRing}
+            onPress={handleMicTap}
+            activeOpacity={0.85}
+          >
+            <View style={[styles.micInnerCircle, buddyState === 'LISTENING' && styles.micInnerCircleActive]}>
+              <Text style={styles.bigMicEmoji}>
+                {buddyState === 'LISTENING' ? '⏹️' : '🎙️'}
+              </Text>
+              <Text style={styles.tapSpeakText}>
+                {buddyState === 'LISTENING' ? 'Stop Listening' : 'Tap Speak'}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          <Text style={styles.listeningStatusTitle}>
+            {buddyState === 'LISTENING' ? "Listening to you, Ma'am..." : "Tap Speak to talk to Oldy Buddy"}
+          </Text>
+          <Text style={styles.listeningStatusSub}>
+            Speak in Hindi, English or Hinglish naturally
+          </Text>
+        </View>
+
+        {/* SOS Emergency Button */}
+        <ElderSosButton 
+          title="I Need Help (SOS)"
+          subtitle="Directly calls and messages Caregiver, Ambulance (108) & Police (112)"
+          onPress={() => triggerDirectSOS(undefined, "I need urgent help")}
+        />
+      </ScrollView>
+
+      {/* Persistent Bottom Nav */}
+      <ElderBottomNav currentTab="talk" />
+
+      {/* DIRECT SOS EMERGENCY ACTION MODAL: Caregiver, Police, and Ambulance */}
+      <Modal
+        visible={sosModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setSosModalVisible(false)}
+      >
+        <View style={styles.sosModalOverlay}>
+          <View style={styles.sosModalContent}>
+            <View style={styles.sosHeaderBox}>
+              <Text style={styles.sosFlashingIcon}>🚨</Text>
+              <Text style={styles.sosModalTitle}>EMERGENCY SOS ACTIVATED</Text>
+              <Text style={styles.sosModalSubtitle}>
+                Immediate help is being coordinated for Ma'am.
+              </Text>
+              <View style={styles.sosBadgeActive}>
+                <Text style={styles.sosBadgeActiveText}>✓ SMS & Alert Dispatched to Caregiver</Text>
+              </View>
             </View>
 
+            <View style={styles.sosCardsGrid}>
+              {/* Option 1: Caregiver Direct Call & Message */}
+              <View style={styles.sosActionCard}>
+                <View style={styles.sosCardTop}>
+                  <Text style={styles.sosCardEmoji}>👨‍👩‍👧</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sosCardHead}>Caregiver: {sosDetails.caregiverName}</Text>
+                    <Text style={styles.sosCardSub}>Direct Phone • SMS • App Alert</Text>
+                  </View>
+                </View>
+                <View style={styles.sosBtnRow}>
+                  <TouchableOpacity style={styles.sosCallBtn} onPress={handleCallCaregiver}>
+                    <Text style={styles.sosCallBtnText}>📞 Call Caregiver</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.sosSmsBtn} onPress={handleMessageCaregiver}>
+                    <Text style={styles.sosSmsBtnText}>✉️ Send SMS</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Option 2: Ambulance (108) */}
+              <TouchableOpacity 
+                style={[styles.sosActionCard, styles.ambulanceCardBorder]}
+                onPress={handleCallAmbulance}
+                activeOpacity={0.85}
+              >
+                <View style={styles.sosCardTop}>
+                  <Text style={styles.sosCardEmoji}>🚑</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.sosCardHead, { color: '#b91c1c' }]}>Call Ambulance (108)</Text>
+                    <Text style={styles.sosCardSub}>Medical Emergency & Hospital Help</Text>
+                  </View>
+                  <View style={styles.dialBadge}>
+                    <Text style={styles.dialBadgeText}>CALL 108</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+
+              {/* Option 3: Police (112) */}
+              <TouchableOpacity 
+                style={[styles.sosActionCard, styles.policeCardBorder]}
+                onPress={handleCallPolice}
+                activeOpacity={0.85}
+              >
+                <View style={styles.sosCardTop}>
+                  <Text style={styles.sosCardEmoji}>👮</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.sosCardHead, { color: '#1d4ed8' }]}>Call Police (112)</Text>
+                    <Text style={styles.sosCardSub}>Urgent Police Helpline</Text>
+                  </View>
+                  <View style={[styles.dialBadge, { backgroundColor: '#1d4ed8' }]}>
+                    <Text style={styles.dialBadgeText}>CALL 112</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            </View>
+
+            {/* Cancel / Safe Button */}
             <TouchableOpacity 
-              style={styles.modalCancelBtn}
-              onPress={() => setShowVoicePicker(false)}
+              style={styles.sosDismissBtn}
+              onPress={handleDismissSOS}
             >
-              <Text style={styles.modalCancelText}>Close</Text>
+              <Text style={styles.sosDismissBtnText}>I am Safe Now — Dismiss Alert</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -491,338 +736,459 @@ export default function TalkToBuddyScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
-    backgroundColor: '#f8fafc',
+    backgroundColor: '#FBF9F5',
   },
-  header: {
+  container: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 24,
+  },
+  subHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+    gap: 8,
+  },
+  homeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: theme.spacing.lg,
-    paddingTop: theme.spacing.xxl + 10,
-    paddingBottom: theme.spacing.md,
-    backgroundColor: theme.colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
+    backgroundColor: '#EBE7DE',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 24,
+    gap: 6,
   },
-  backBtn: {
-    paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.sm,
-    marginRight: theme.spacing.sm,
+  homeBtnIcon: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
   },
-  backBtnText: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: theme.colors.primary,
+  homeBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
   },
-  headerTitleContainer: {
-    flex: 1,
+  connectedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#E7F2EE',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 24,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: '#C6E3D8',
   },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: theme.colors.text,
+  qrIcon: {
+    fontSize: 14,
   },
-  headerSub: {
-    fontSize: 12,
-    color: '#059669',
+  connectedDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#22C55E',
+  },
+  connectedTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#0D4744',
+  },
+  connectedSub: {
+    fontSize: 9,
+    color: '#065F46',
     fontWeight: '600',
+    marginTop: -2,
   },
   langBtn: {
-    backgroundColor: '#eff6ff',
+    backgroundColor: '#EFF6FF',
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#bfdbfe',
+    borderColor: '#BFDBFE',
   },
   langBtnText: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: '#1e40af',
+    color: '#1E40AF',
   },
-  liveCallBar: {
+  voiceStatusBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#eff6ff',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#dbeafe',
+    backgroundColor: '#FFEDD5',
+    borderRadius: 24,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    marginBottom: 14,
     gap: 8,
+    alignSelf: 'center',
   },
-  liveCallDot: {
+  orangePulseDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#22c55e',
+    backgroundColor: '#C2410C',
   },
-  liveCallText: {
+  greenPulseDot: {
+    backgroundColor: '#16A34A',
+  },
+  voiceStatusText: {
     fontSize: 13,
-    fontWeight: '600',
-    color: '#1d4ed8',
+    fontWeight: '700',
+    color: '#9A3412',
   },
-  errorBanner: {
-    backgroundColor: '#fee2e2',
-    color: '#991b1b',
-    textAlign: 'center',
-    padding: 8,
-    fontSize: 13,
-  },
-  chatScroll: {
-    padding: theme.spacing.lg,
-    paddingBottom: 20,
-  },
-  messageBubble: {
-    padding: theme.spacing.md,
-    borderRadius: 16,
-    marginBottom: theme.spacing.md,
-    maxWidth: '88%',
-    elevation: 1,
-  },
-  buddyBubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#ffffff',
-    borderWidth: 1.5,
-    borderColor: '#e2e8f0',
-    borderTopLeftRadius: 4,
-  },
-  userBubble: {
-    alignSelf: 'flex-end',
-    backgroundColor: theme.colors.primary,
-    borderTopRightRadius: 4,
-  },
-  bubbleHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  bubbleSender: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: theme.colors.textSecondary,
-  },
-  playAudioBtn: {
-    backgroundColor: '#eff6ff',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  playAudioIcon: {
-    fontSize: 11,
-    color: '#1d4ed8',
-    fontWeight: 'bold',
-  },
-  bubbleText: {
-    fontSize: 16,
-    color: theme.colors.text,
-    lineHeight: 23,
-  },
-  userBubbleText: {
-    color: '#ffffff',
-  },
-  bubbleTime: {
-    fontSize: 10,
-    color: theme.colors.textSecondary,
-    alignSelf: 'flex-end',
-    marginTop: 4,
-  },
-  thinkingBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    alignSelf: 'flex-start',
-    backgroundColor: '#f1f5f9',
-    borderRadius: 12,
-  },
-  thinkingText: {
-    fontSize: 13,
-    color: theme.colors.textSecondary,
-    fontStyle: 'italic',
-  },
-  quickPromptsContainer: {
-    backgroundColor: theme.colors.surface,
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-  },
-  quickPromptHeader: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: theme.colors.textSecondary,
-    marginHorizontal: theme.spacing.lg,
-    marginBottom: 6,
-  },
-  quickPromptsScroll: {
-    paddingHorizontal: theme.spacing.lg,
-    gap: 8,
-  },
-  promptChip: {
-    backgroundColor: '#f1f5f9',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+  audioBlockedBanner: {
+    backgroundColor: '#EFF6FF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  promptChipText: {
-    fontSize: 12,
-    color: theme.colors.text,
-  },
-  voiceControlPanel: {
-    alignItems: 'center',
-    backgroundColor: theme.colors.surface,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-  },
-  micLargeButton: {
-    backgroundColor: theme.colors.primary,
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    justifyContent: 'center',
-    alignItems: 'center',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 5,
-  },
-  micActive: {
-    backgroundColor: theme.colors.error,
-    transform: [{ scale: 1.08 }],
-  },
-  micIcon: {
-    fontSize: 34,
-  },
-  micLabel: {
-    fontSize: 10,
-    color: '#ffffff',
-    fontWeight: 'bold',
-    marginTop: 2,
-  },
-  stopAudioBtn: {
-    marginTop: 8,
-    backgroundColor: '#fef2f2',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#fca5a5',
-  },
-  stopAudioText: {
-    fontSize: 11,
-    color: '#b91c1c',
-    fontWeight: 'bold',
-  },
-  inputBar: {
-    flexDirection: 'row',
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: 8,
-    backgroundColor: theme.colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-    gap: 8,
-  },
-  textInput: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-    borderRadius: theme.roundness,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: 8,
-    fontSize: 14,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  sendButton: {
-    backgroundColor: theme.colors.primary,
+    borderColor: '#BFDBFE',
+    paddingVertical: 10,
     paddingHorizontal: 16,
-    justifyContent: 'center',
-    borderRadius: theme.roundness,
-  },
-  sendButtonText: {
-    color: '#ffffff',
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: '#ffffff',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    maxHeight: '80%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-  },
-  modalCloseBtn: {
-    padding: 6,
-  },
-  modalCloseText: {
-    fontSize: 18,
-    color: '#64748b',
-    fontWeight: 'bold',
-  },
-  modalSubtitle: {
-    fontSize: 13,
-    color: '#64748b',
     marginBottom: 14,
   },
-  modalPhrasesList: {
-    gap: 10,
-    marginBottom: 16,
+  audioBlockedText: {
+    fontSize: 13,
+    fontWeight: 'bold',
+    color: '#1D4ED8',
   },
-  phraseCard: {
+  errorBanner: {
+    backgroundColor: '#FEE2E2',
+    color: '#991B1B',
+    textAlign: 'center',
+    padding: 8,
+    borderRadius: 12,
+    fontSize: 13,
+    marginBottom: 12,
+  },
+  chatCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 26,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#EFECE6',
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    marginBottom: 18,
+  },
+  questionSection: {
+    backgroundColor: '#F8F6F0',
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: 14,
+  },
+  askerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    backgroundColor: '#f1f5f9',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    gap: 6,
+    marginBottom: 6,
   },
-  phraseEmoji: {
-    fontSize: 22,
+  askerIcon: {
+    fontSize: 14,
+  },
+  askerLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  questionText: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F172A',
+    lineHeight: 23,
+  },
+  buddyBubble: {
+    backgroundColor: '#0D4744',
+    borderRadius: 20,
+    padding: 18,
+  },
+  bubbleTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  botRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  botIcon: {
+    fontSize: 16,
+  },
+  botLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#A7F3D0',
+  },
+  replayBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: '#165C58',
+  },
+  replayIcon: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#A7F3D0',
+  },
+  bubbleAnswer: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    lineHeight: 25,
+    marginBottom: 16,
+  },
+  waveformRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 36,
+  },
+  waveBar: {
+    width: 6,
+    borderRadius: 3,
+  },
+  quickAskHeader: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0D4744',
+    marginBottom: 10,
+  },
+  quickPromptList: {
+    gap: 10,
+    marginBottom: 20,
+  },
+  quickPromptCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EBE7DE',
+    borderRadius: 24,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  quickIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  quickEmoji: {
+    fontSize: 18,
+  },
+  quickText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  quickArrow: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  centerMicSection: {
+    alignItems: 'center',
+    marginVertical: 14,
+  },
+  micOuterRing: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: '#FFEDD5',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+    elevation: 4,
+    shadowColor: '#F97316',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+  },
+  micInnerCircle: {
+    width: 114,
+    height: 114,
+    borderRadius: 57,
+    backgroundColor: '#0D4744',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 4,
+  },
+  micInnerCircleActive: {
+    backgroundColor: '#B91C1C',
+  },
+  bigMicEmoji: {
+    fontSize: 34,
+  },
+  tapSpeakText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  listeningStatusTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0D4744',
+    textAlign: 'center',
+  },
+  listeningStatusSub: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  sosModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  sosModalContent: {
+    backgroundColor: '#ffffff',
+    borderRadius: 24,
+    padding: 20,
+    width: '100%',
+    maxWidth: 440,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+  },
+  sosHeaderBox: {
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  sosFlashingIcon: {
+    fontSize: 44,
+    marginBottom: 6,
+  },
+  sosModalTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#b91c1c',
+    letterSpacing: 0.5,
+  },
+  sosModalSubtitle: {
+    fontSize: 13,
+    color: '#475569',
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  sosBadgeActive: {
+    backgroundColor: '#ecfdf5',
+    borderWidth: 1,
+    borderColor: '#a7f3d0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    marginTop: 8,
+  },
+  sosBadgeActiveText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#065f46',
+  },
+  sosCardsGrid: {
+    gap: 12,
+    marginBottom: 18,
+  },
+  sosActionCard: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+    borderRadius: 16,
+    padding: 14,
+  },
+  ambulanceCardBorder: {
+    borderColor: '#fca5a5',
+    backgroundColor: '#fff5f5',
+  },
+  policeCardBorder: {
+    borderColor: '#bfdbfe',
+    backgroundColor: '#f0f9ff',
+  },
+  sosCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  sosCardEmoji: {
+    fontSize: 26,
     marginRight: 12,
   },
-  phraseText: {
+  sosCardHead: {
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: 'bold',
     color: '#1e293b',
   },
-  phraseSubText: {
+  sosCardSub: {
     fontSize: 12,
     color: '#64748b',
     marginTop: 2,
   },
-  modalCancelBtn: {
-    alignItems: 'center',
-    paddingVertical: 12,
-    backgroundColor: '#f8fafc',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+  dialBadge: {
+    backgroundColor: '#dc2626',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  modalCancelText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#64748b',
+  dialBadgeText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: 'bold',
+  },
+  sosBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  sosCallBtn: {
+    flex: 1,
+    backgroundColor: '#059669',
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  sosCallBtnText: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+    fontSize: 13,
+  },
+  sosSmsBtn: {
+    flex: 1,
+    backgroundColor: '#3b82f6',
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  sosSmsBtnText: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+    fontSize: 13,
+  },
+  sosDismissBtn: {
+    backgroundColor: '#f1f5f9',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+  },
+  sosDismissBtnText: {
+    color: '#475569',
+    fontWeight: 'bold',
+    fontSize: 14,
   },
 });

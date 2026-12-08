@@ -17,7 +17,8 @@ from app.services.notify.templates import get_notification_template
 
 async def get_elder_caregivers(db: AsyncSession, elder_id: int) -> List[User]:
     """
-    Find all caregivers linked to the elder via UserRelationship or ADMINs.
+    Find caregivers/family members explicitly linked to the elder via UserRelationship.
+    Never falls back to unrelated caregivers or admins.
     """
     rel_res = await db.execute(
         select(UserRelationship.caregiver_id).where(UserRelationship.elder_id == elder_id)
@@ -25,13 +26,11 @@ async def get_elder_caregivers(db: AsyncSession, elder_id: int) -> List[User]:
     caregiver_ids = rel_res.scalars().all()
 
     if not caregiver_ids:
-        # Fallback to any CAREGIVER or ADMIN role user in the system if no direct relationship defined
-        user_res = await db.execute(
-            select(User).where(User.role.in_([UserRole.CAREGIVER, UserRole.ADMIN]))
-        )
-        return user_res.scalars().all()
+        return []
 
-    user_res = await db.execute(select(User).where(User.id.in_(caregiver_ids)))
+    user_res = await db.execute(
+        select(User).where(User.id.in_(caregiver_ids), User.is_active == True)
+    )
     return user_res.scalars().all()
 
 async def create_alert_with_notifications(

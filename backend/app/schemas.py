@@ -187,8 +187,7 @@ class AlertResponse(BaseModel):
     created_at: Optional[datetime] = None
     resolution: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
     
 class EventResponse(BaseModel):
     id: int
@@ -222,6 +221,7 @@ class ConversationResponse(BaseModel):
 class DeviceRegisterRequest(BaseModel):
     push_token: str
     device_type: Optional[str] = "android"
+
 class DeviceRegisterResponse(BaseModel):
     id: int
     user_id: int
@@ -334,18 +334,23 @@ class ConverseRequest(BaseModel):
     session_id: Optional[str] = None
     text: Optional[str] = None
     elder_id: Optional[int] = None
+    elder_name: Optional[str] = None
+    gender: Optional[str] = None
     language: Optional[str] = "en-IN"
 
 class ConverseAudioRequest(BaseModel):
     session_id: Optional[str] = None
     audio_base64: Optional[str] = None
     elder_id: Optional[int] = None
+    gender: Optional[str] = None
     language: Optional[str] = "hi-IN"
 
 class ConverseResponse(BaseModel):
     reply_text: str
     audio_base64: Optional[str] = None
     intent: Optional[str] = "talk"
+    sos_action: Optional[Dict[str, Any]] = None
+
 
 
 # --- Module 4 Schemas ---

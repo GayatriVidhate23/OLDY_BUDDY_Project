@@ -123,6 +123,17 @@ async def send_message(db: AsyncSession, elder_id: int, sender_user_id: int, sen
         )
         db.add(alert)
         await db.commit()
+
+    # If elder request (e.g. groceries, doctor, meals), log an Activity for caregiver dashboard
+    if kind == "request" or any(k in body.lower() for k in ["grocery", "groceries", "doctor", "appointment", "meal", "dawa"]):
+        act = Activity(
+            elder_id=elder_id,
+            activity_type="REQUEST",
+            description=f"Elder Request: {body[:60]}",
+            status="PENDING"
+        )
+        db.add(act)
+        await db.commit()
         
     return msg
 

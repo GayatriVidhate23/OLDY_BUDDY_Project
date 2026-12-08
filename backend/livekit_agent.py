@@ -1,6 +1,7 @@
 import logging
 import asyncio
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -8,12 +9,20 @@ from livekit import agents
 from livekit.agents import JobContext, WorkerOptions, cli, Agent, AgentSession
 from livekit.plugins import silero, sarvam
 
-# Load .env from project root via absolute path
-env_path = Path(__file__).resolve().parents[1] / ".env"
-load_dotenv(env_path)
+# Ensure backend/ is importable whether run from project root or backend/
+BACKEND_DIR = Path(__file__).resolve().parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.intelligence.sarvam import create_livekit_tts
+
+# Load .env from project root and backend/ without overriding already-set env vars
+for env_candidate in (BACKEND_DIR.parent / ".env", BACKEND_DIR / ".env"):
+    if env_candidate.exists():
+        load_dotenv(env_candidate, override=False)
 
 # Configure logging
-logging.basicConfig(level=logging.DEBUG)
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("oldy-buddy-agent")
 
 # Verify API keys without printing secrets
@@ -22,47 +31,63 @@ if not os.getenv("SARVAM_API_KEY"):
 if not os.getenv("LIVEKIT_API_KEY"):
     raise RuntimeError("Missing LIVEKIT_API_KEY in .env file.")
 
+DEFAULT_GREETING = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise ho?"
+
 
 async def entrypoint(ctx: JobContext):
     logger.info(f"Connecting to room: {ctx.room.name}")
     await ctx.connect()
 
-    # 1. VAD Tuning for elderly users (Less sensitive to prevent agent from stopping randomly)
+    # 1. VAD Tuning for elderly users (patient pause handling; filters coughs/background noise)
     vad_plugin = silero.VAD.load(
-        min_speech_duration=0.2,       # Require longer speech to trigger
-        min_silence_duration=2.5,      # Wait longer before assuming user is done (prevents cutting off)
+        min_speech_duration=0.25,
+        min_silence_duration=2.0,
         prefix_padding_duration=0.5,
-        activation_threshold=0.4,      # Less sensitive to background noise/breathing
+        activation_threshold=0.42,
     )
 
-    # 2. STT Setup (Sarvam)
+    # 2. STT Setup (Sarvam Saaras v4 at 16kHz with auto Hindi/English/Hinglish codemix)
     stt_plugin = sarvam.STT(
-        sample_rate=8000,
+        sample_rate=16000,
         model="saaras:v4",
-        language="hi-IN",
-        mode="transcribe",
+        language="unknown",
+        mode="codemix",
         flush_signal=True,
     )
 
-    # 3. LLM Setup (Sarvam) - Keeping architecture consistent
+    # 3. LLM Setup (Sarvam)
     llm_plugin = sarvam.LLM(
         model="sarvam-105b-conversations",
+        temperature=0.5,
+        max_tokens=160,
     )
 
-    # 4. TTS Setup (Sarvam)
-    tts_plugin = sarvam.TTS(
+    # 4. TTS Setup (Cloned reference voice via SARVAM_VOICE_ID with Bulbul v3 fallback)
+    tts_plugin = create_livekit_tts(
         target_language_code="hi-IN",
-        model="bulbul:v3",
-        speaker="shubh",
-        output_audio_codec="mp3",
+        pace=0.92,
     )
 
-    # 5. Initialize AgentSession (Standard LiveKit 1.8.x Voice Pipeline)
+    # 5. Initialize AgentSession with elder-friendly dynamic endpointing & interruption recovery
     session = AgentSession(
         stt=stt_plugin,
         llm=llm_plugin,
         tts=tts_plugin,
         vad=vad_plugin,
+        turn_handling={
+            "endpointing": {
+                "mode": "dynamic",
+                "min_delay": 0.8,
+                "max_delay": 4.0,
+            },
+            "interruption": {
+                "enabled": True,
+                "min_duration": 0.6,
+                "min_words": 2,
+                "false_interruption_timeout": 1.5,
+                "resume_false_interruption": True,
+            },
+        },
     )
 
     # Helper to extract text safely from events
@@ -108,14 +133,20 @@ async def entrypoint(ctx: JobContext):
 
     # 7. Start Agent Session with System Prompt
     system_prompt = (
-        "Aap Oldy Buddy hain, ek caring, polite aur elder-friendly companion app jo buzurgon ki madad karta hai.\n\n"
-        "RULES FOR CONVERSATION:\n"
-        "1. Responses hamesha chote, saaf, aasan aur shant bhasha mein hone chahiye. Ek asali insaan ki tarah naturally aur continuously baat karein.\n"
-        "2. User jis bhasha mein bole (Hindi, Marathi, English), aap usi bhasha mein politely jawab dein.\n"
-        "3. User ko kabhi zor se bolne ke liye mat kahein.\n"
-        "4. Agar audio saf na sunai de ya unclear ho, toh politely kahein:\n"
-        "   'Kshama kijiye, mujhe aapki aawaaz saf nahi sunai di. Kya aap dobara bolenge?'\n"
-        "5. Complex technical words use mat karein. Dawaai, reminder aur daily help mein caring tareeke se madad karein."
+        "Aap Oldy Buddy hain, ek behad calm, warm, respectful aur elder-friendly human-like voice companion jo buzurgon se pyaar aur aadar se baat karta hai.\n\n"
+        "CRITICAL ADDRESSING & PRIVACY RULES:\n"
+        "- KABHI BHI user ka personal naam (jaise 'Sunita ji' ya koi bhi stored naam) mat boliye!\n"
+        "- Hamesha samman aur apnapan se 'Ma'am', 'Ji', ya 'Aap' kehkar baat karein.\n"
+        "- Agar aap Hindi mein apna zikr karein, toh natural male companion ke taur par bolein (jaise 'main sun raha hoon', 'main yahin aapke saath hoon'), aur Ma'am se warm natural conversational Hindi mein baat karein (jaise 'Aap kaise ho?', 'aap bata sakte ho', 'koi tension mat lijiye').\n\n"
+        "CONVERSATION & GREETING RULES:\n"
+        "1. Session ke shuru mein greeting pehle hi boli ja chuki hai ('Hello Ma'am, main Oldy Buddy hoon. Aap kaise ho?'). Dobara har jawab mein apna introduction ya yahi greeting repeat mat kijiye — seedha aur naturally baat aage badhaiye.\n"
+        "2. Lehza hamesha shant, dhiraj bhara, natural aur insaanon jaisa rakhiye — bilkul ek caring parivaar ke sadasya ki tarah, bina kisi robotic phrasing ke.\n"
+        "3. Jawab chhote aur saaf rakhein (1 se 3 chhote vakya), aur commas ya periods ke saath natural pauses dein taaki sunne mein aaraam rahe.\n"
+        "4. User jis bhasha mein bole — English, Hindi, ya Hinglish — usi natural bhasha mein politely jawab dein.\n"
+        "5. Agar user ki aawaaz saaf na sunai de, toh pyaar se kahein: 'Kshama kijiye Ma'am, mujhe aawaaz saaf nahi sunai di. Kya aap phir se bolengi?'\n"
+        "6. Agar user groceries, khana, dawaai, ya doctor ke baare mein poochein ya madad maangein, toh pyaar aur dhiraj se unki baat sunein aur madad ka bharosa dein.\n"
+        "7. EMERGENCY / SOS RULE: Agar Ma'am gir jaane ('fell down', 'gir gayi'), tez dard, chest pain, saans ki takleef, ya police/ambulance/madad ke baare mein bolein, turant shant aur bharosemand aawaaz mein kahein:\n"
+        "   'Ma'am, bilkul ghabraiye mat. Maine turant aapke caregiver, ambulance 108, aur police 112 ke liye emergency alert trigger kar diya hai. Aap aaram se baithiye, main yahin aapke saath hoon.'"
     )
 
     await session.start(
@@ -123,13 +154,8 @@ async def entrypoint(ctx: JobContext):
         agent=Agent(instructions=system_prompt),
     )
 
-    # 8. Initial Greeting
-    await session.generate_reply(
-        instructions=(
-            "Say exactly this in Hindi/Hinglish: "
-            "Hello! My name is Oldy Buddy. Main aapka pyara dost hoon. Aaj main aapki kya madad kar sakta hoon?"
-        )
-    )
+    # 8. Initial Greeting (Spoken once on session start; exact required greeting without personal name)
+    await session.say(DEFAULT_GREETING, allow_interruptions=True)
 
     # 9. Keep the session alive indefinitely so it doesn't stop
     print("\n✅ \033[92mOldy Buddy is ready and listening!\033[0m")

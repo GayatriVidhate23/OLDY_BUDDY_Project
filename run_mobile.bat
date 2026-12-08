@@ -1,5 +1,6 @@
 @echo off
-echo Starting Oldy Buddy Mobile App (Expo)...
+echo Starting Oldy Buddy Mobile App for Expo Go...
 cd /d "%~dp0mobile-app"
-npx expo start
+npx expo start -c --go
 pause
+
