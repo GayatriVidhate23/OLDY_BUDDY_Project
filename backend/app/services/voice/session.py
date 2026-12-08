@@ -27,7 +27,7 @@ class VoiceSession:
             await self.db.commit()
             await self.db.refresh(self.call_record)
 
-        await self.say("Hello there! I am your Oldy Buddy assistant. How are you feeling today?")
+        await self.say("Hello Ma'am, main Oldy Buddy hoon. Aap kaise ho?")
         
         try:
             while True:
@@ -37,10 +37,13 @@ class VoiceSession:
         except Exception as e:
             print(f"Voice session ended: {e}")
             if self.call_record and self.db:
-                self.call_record.status = "COMPLETED"
-                self.call_record.ended_at = datetime.datetime.now(datetime.timezone.utc)
-                self.db.add(self.call_record)
-                await self.db.commit()
+                try:
+                    self.call_record.status = "COMPLETED"
+                    self.call_record.ended_at = datetime.datetime.now(datetime.timezone.utc)
+                    self.db.add(self.call_record)
+                    await self.db.commit()
+                except Exception:
+                    pass
 
     async def handle_message(self, msg: dict):
         event = msg.get("event")

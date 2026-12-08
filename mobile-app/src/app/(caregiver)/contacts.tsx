@@ -36,16 +36,20 @@ export default function CaregiverContactsScreen() {
 
   const handleAdd = async () => {
     if (!newName.trim() || !newPhone.trim()) {
-      setErrorMsg('Name and Phone are required');
+      setErrorMsg('Name and Phone number are required');
       return;
     }
+    
+    const phone = newPhone.trim();
+
     setLoading(true);
+    setErrorMsg('');
     try {
       await fetchApi(`/v1/elders/${elderId}/emergency-contacts`, {
         method: 'POST',
         body: JSON.stringify({
-          name: newName,
-          phone_e164: newPhone,
+          name: newName.trim(),
+          phone_e164: phone,
         })
       });
       setIsAdding(false);
@@ -86,14 +90,18 @@ export default function CaregiverContactsScreen() {
           />
           <TextInput
             style={styles.input}
-            placeholder="Phone (e.g., +1234567890)"
+            placeholder="10-digit Phone or +91..."
             value={newPhone}
             onChangeText={setNewPhone}
             keyboardType="phone-pad"
           />
-          <View style={styles.buttonContainer}>
-            <BigButton title="Save" onPress={handleAdd} style={{ flex: 1 }} />
-            <BigButton title="Cancel" onPress={() => setIsAdding(false)} variant="secondary" style={{ flex: 1 }} />
+          <View style={styles.formButtons}>
+            <TouchableOpacity style={styles.saveBtn} onPress={handleAdd}>
+              <Text style={styles.saveBtnText}>Save Contact</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.cancelBtn} onPress={() => setIsAdding(false)}>
+              <Text style={styles.cancelBtnText}>Cancel</Text>
+            </TouchableOpacity>
           </View>
         </View>
       ) : (
@@ -206,8 +214,37 @@ const styles = StyleSheet.create({
     fontSize: 18,
     marginBottom: theme.spacing.lg,
   },
-  buttonContainer: {
+  formButtons: {
     flexDirection: 'row',
     gap: theme.spacing.md,
-  }
+    marginTop: theme.spacing.sm,
+  },
+  saveBtn: {
+    flex: 1,
+    backgroundColor: theme.colors.primary,
+    paddingVertical: 14,
+    borderRadius: theme.roundness,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveBtnText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  cancelBtn: {
+    flex: 1,
+    backgroundColor: theme.colors.surface,
+    paddingVertical: 14,
+    borderRadius: theme.roundness,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  cancelBtnText: {
+    color: theme.colors.text,
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
 });

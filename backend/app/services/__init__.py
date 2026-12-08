@@ -444,14 +444,14 @@ async def process_ai_conversation(
     req: ConversationRequest
 ) -> ConversationResponse:
     prompt_lower = req.prompt.lower()
-    if "medicine" in prompt_lower or "reminder" in prompt_lower:
-        reply = "I have checked your reminders. Don't forget to take your prescribed medicine on time!"
-    elif "help" in prompt_lower or "sos" in prompt_lower or "emergency" in prompt_lower:
-        reply = "Emergency alert triggered! I am notifying your caregiver and emergency contacts immediately."
-    elif "hello" in prompt_lower or "hi" in prompt_lower:
-        reply = "Hello there! I am your Oldy Buddy assistant. How are you feeling today?"
+    if any(w in prompt_lower for w in ["help", "sos", "emergency", "fall", "fell", "pain", "dard", "bachao", "police", "ambulance"]):
+        reply = "🚨 Emergency alert triggered! I am notifying your caregiver, police (112), and ambulance (108) immediately. Please stay calm, help is on the way."
+    elif "medicine" in prompt_lower or "reminder" in prompt_lower or "dawa" in prompt_lower:
+        reply = "I have checked your reminders. Don't forget to take your prescribed medicine on time! Please rest and drink warm water."
+    elif "hello" in prompt_lower or "hi" in prompt_lower or "namaste" in prompt_lower:
+        reply = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise ho?"
     else:
-        reply = f"I hear you! You said: '{req.prompt}'. I'm right here with you."
+        reply = f"I hear you! You said: '{req.prompt}'. I'm right here with you, listening with all my heart."
 
     return ConversationResponse(
         reply=reply,

@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 30  # 30 days
     DATABASE_URL: str = os.environ.get("DATABASE_URL", "sqlite+aiosqlite:///./test.db")
-    DEBUG: bool = False
+    DEBUG: bool = True
     OTP_SECRET: str = os.environ.get("OTP_SECRET", "")
     REDIS_URL: str = "redis://localhost:6379/0"
 

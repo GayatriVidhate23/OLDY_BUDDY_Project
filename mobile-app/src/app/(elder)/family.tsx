@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { theme } from '../../theme';
@@ -22,9 +22,32 @@ export default function FamilyScreen() {
   
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
+  const [sendingRequest, setSendingRequest] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const displayName = user?.full_name ? `${user.full_name.split(' ')[0]} ji` : 'Sharma ji';
+  const elderId = user?.id || 1;
+
+  const handleQuickRequest = async (requestText: string, requestLabel: string) => {
+    try {
+      setSendingRequest(true);
+      await fetchApi(`/v1/elders/${elderId}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({
+          body: requestText,
+          kind: 'request',
+        }),
+      });
+      Alert.alert(
+        "Request Sent! ✅",
+        `Your request for "${requestLabel}" has been sent to your caregiver. They can see it in Caregiver Chat.`
+      );
+    } catch (e: any) {
+      Alert.alert("Error", e.message || "Could not send request.");
+    } finally {
+      setSendingRequest(false);
+    }
+  };
 
   useEffect(() => {
     const loadContacts = async () => {
@@ -84,10 +107,61 @@ export default function FamilyScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.pageTitle}>Call Family & Caregivers</Text>
-        <Text style={styles.pageSubtitle}>
-          Tap any family member below to start a quick call, {displayName}.
-        </Text>
+        {/* Family Chat & Messaging Hero Banner */}
+        <TouchableOpacity 
+          style={styles.chatHeroCard}
+          onPress={() => router.push('/(elder)/messages')}
+          activeOpacity={0.85}
+        >
+          <View style={styles.chatHeroIconWrap}>
+            <Text style={styles.chatHeroIcon}>💬</Text>
+          </View>
+          <View style={styles.chatHeroTextCol}>
+            <Text style={styles.chatHeroTitle}>Family Chat & Requests</Text>
+            <Text style={styles.chatHeroSubtitle}>Tap here to open full live chat with caregiver</Text>
+          </View>
+          <View style={styles.chatHeroArrowWrap}>
+            <Text style={styles.chatHeroArrow}>➔</Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* 1-Tap Quick Request Chips directly to Caregiver */}
+        <View style={styles.quickRequestSection}>
+          <Text style={styles.quickRequestHeader}>⚡ Quick 1-Tap Requests to Caregiver:</Text>
+          <View style={styles.quickChipsRow}>
+            <TouchableOpacity 
+              style={[styles.quickChip, { backgroundColor: '#E0F2FE' }]}
+              onPress={() => handleQuickRequest('🛒 Grocery Request: Please order groceries, milk, fruits, or daily necessities.', 'Groceries / Essentials')}
+              disabled={sendingRequest}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.quickChipIcon}>🛒</Text>
+              <Text style={styles.quickChipText}>Need Groceries</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={[styles.quickChip, { backgroundColor: '#DCFCE7' }]}
+              onPress={() => handleQuickRequest('🩺 Doctor Request: Please schedule an appointment with Dr. Verma for health checkup.', 'Doctor Appointment')}
+              disabled={sendingRequest}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.quickChipIcon}>🩺</Text>
+              <Text style={styles.quickChipText}>Doctor Visit</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={[styles.quickChip, { backgroundColor: '#FFEDD5' }]}
+              onPress={() => handleQuickRequest('🍲 Food Request: Please prepare or arrange fresh lunch or dinner meal.', 'Fresh Meal')}
+              disabled={sendingRequest}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.quickChipIcon}>🍲</Text>
+              <Text style={styles.quickChipText}>Need Meal</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <Text style={styles.sectionDividerTitle}>Or Call Directly:</Text>
 
         {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
 
@@ -243,5 +317,96 @@ const styles = StyleSheet.create({
   callArrow: {
     color: '#FFFFFF',
     fontSize: 12,
+  },
+  chatHeroCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0D4744',
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 16,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+  },
+  chatHeroIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 14,
+  },
+  chatHeroIcon: {
+    fontSize: 24,
+  },
+  chatHeroTextCol: {
+    flex: 1,
+  },
+  chatHeroTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  chatHeroSubtitle: {
+    fontSize: 13,
+    color: '#E2E8F0',
+    marginTop: 2,
+  },
+  chatHeroArrowWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  chatHeroArrow: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  quickRequestSection: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  quickRequestHeader: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 10,
+  },
+  quickChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  quickChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 14,
+    gap: 6,
+  },
+  quickChipIcon: {
+    fontSize: 16,
+  },
+  quickChipText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  sectionDividerTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0D4744',
+    marginBottom: 12,
   },
 });

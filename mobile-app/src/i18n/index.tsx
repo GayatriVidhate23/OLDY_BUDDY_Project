@@ -1,5 +1,5 @@
 import { useState, createContext, useContext, useEffect } from 'react';
-import * as SecureStore from 'expo-secure-store';
+import { storage } from '../services/storage';
 
 type LanguageCode = 'en' | 'hi' | 'mr';
 
@@ -57,7 +57,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    SecureStore.getItemAsync('language_pref').then((val) => {
+    storage.getItem('language_pref').then((val) => {
       if (val === 'en' || val === 'hi' || val === 'mr') {
         setLangState(val);
       }
@@ -67,7 +67,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   const setLang = async (newLang: LanguageCode) => {
     setLangState(newLang);
-    await SecureStore.setItemAsync('language_pref', newLang);
+    await storage.setItem('language_pref', newLang);
   };
 
   const t = (key: keyof Translations) => {

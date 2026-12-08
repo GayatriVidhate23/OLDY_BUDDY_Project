@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import * as SecureStore from 'expo-secure-store';
 import { useRouter, useSegments } from 'expo-router';
-import { fetchApi } from '../services/api';
+import { fetchApi, setAuthErrorHandler } from '../services/api';
+import { storage } from '../services/storage';
 
 type Role = 'ELDER' | 'CAREGIVER' | 'ADMIN' | 'FAMILY';
 
@@ -28,39 +28,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const segments = useSegments();
 
   useEffect(() => {
+    setAuthErrorHandler(() => {
+      setUser(null);
+      router.replace('/(auth)/login');
+    });
     loadUser();
   }, []);
 
   const loadUser = async () => {
     try {
-      const token = await SecureStore.getItemAsync('access_token');
+      const token = await storage.getItem('access_token');
       if (token) {
         const userData = await fetchApi('/auth/me');
         setUser(userData);
+      } else {
+        setUser(null);
       }
     } catch (e) {
       console.log('Failed to load user', e);
-      await SecureStore.deleteItemAsync('access_token');
-      await SecureStore.deleteItemAsync('refresh_token');
+      await storage.deleteItem('access_token');
+      await storage.deleteItem('refresh_token');
+      setUser(null);
     } finally {
       setIsLoading(false);
     }
   };
 
   const signIn = async (token: string, refreshToken: string) => {
-    await SecureStore.setItemAsync('access_token', token);
-    await SecureStore.setItemAsync('refresh_token', refreshToken);
+    await storage.setItem('access_token', token);
+    await storage.setItem('refresh_token', refreshToken);
     await loadUser();
   };
 
   const signOut = async () => {
     try {
-      await fetchApi('/auth/logout', { method: 'POST' });
+      const rt = await storage.getItem('refresh_token');
+      await fetchApi('/auth/logout', {
+        method: 'POST',
+        body: JSON.stringify({ refresh_token: rt || '' }),
+      });
     } catch (e) {
       // Ignore errors on logout
     }
-    await SecureStore.deleteItemAsync('access_token');
-    await SecureStore.deleteItemAsync('refresh_token');
+    await storage.deleteItem('access_token');
+    await storage.deleteItem('refresh_token');
     setUser(null);
   };
 
@@ -73,8 +84,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const inCaregiverGroup = segments[0] === '(caregiver)';
 
     if (!user && !inAuthGroup) {
-      // Redirect to language onboarding if not authenticated
-      router.replace('/(auth)/language');
+      // Redirect to login if not authenticated
+      router.replace('/(auth)/login');
     } else if (user) {
       // Role-based routing guard
       if (user.role === 'ELDER' && !inElderGroup) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
+import { storage } from '../../services/storage';
 
 export default function ElderLayout() {
   const router = useRouter();
@@ -8,7 +8,7 @@ export default function ElderLayout() {
 
   useEffect(() => {
     const checkConsent = async () => {
-      const hasConsented = await SecureStore.getItemAsync('has_consented');
+      const hasConsented = await storage.getItem('has_consented');
       if (!hasConsented) {
         router.replace('/(elder)/consent');
       }

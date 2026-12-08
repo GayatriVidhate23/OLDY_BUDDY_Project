@@ -62,9 +62,9 @@ class ElderProfileBase(BaseModel):
     @field_validator('phone_e164')
     @classmethod
     def validate_phone(cls, v):
-        if v and not re.match(r"^\+[1-9]\d{1,14}$", v):
-            raise ValueError("Phone number must be in E.164 format")
-        return v
+        if not v:
+            return v
+        return str(v).strip()
         
     @field_validator('language_code')
     @classmethod
@@ -113,9 +113,12 @@ class EmergencyContactBase(BaseModel):
     @field_validator('phone_e164')
     @classmethod
     def validate_phone(cls, v):
-        if v and not re.match(r"^\+[1-9]\d{1,14}$", v):
-            raise ValueError("Phone number must be in E.164 format")
-        return v
+        if not v:
+            raise ValueError("Phone number is required")
+        clean = str(v).strip()
+        if not clean:
+            raise ValueError("Phone number cannot be empty")
+        return clean
 
 class EmergencyContactResponse(EmergencyContactBase):
     id: int
@@ -175,11 +178,16 @@ class VerifySOS(BaseModel):
 class AlertResponse(BaseModel):
     id: int
     elder_id: int
-    severity: str
-    title: str
-    status: str
-    created_at: datetime
+    severity: Optional[str] = "HIGH"
+    title: str = "Alert"
+    status: str = "open"
+    alert_type: Optional[str] = "SOS"
+    message: Optional[str] = None
+    details: Optional[str] = None
+    created_at: Optional[datetime] = None
     resolution: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
     
 class EventResponse(BaseModel):
     id: int
@@ -213,6 +221,7 @@ class ConversationResponse(BaseModel):
 class DeviceRegisterRequest(BaseModel):
     push_token: str
     device_type: Optional[str] = "android"
+
 class DeviceRegisterResponse(BaseModel):
     id: int
     user_id: int
@@ -282,18 +291,6 @@ class VoiceCallResponse(BaseModel):
     elder_id: int = 1
     status: str = "COMPLETED"
 
-class AlertResponse(BaseModel):
-    id: int = 1
-    elder_id: int = 1
-    alert_type: Optional[str] = "SOS"
-    severity: Optional[str] = "warning"
-    status: Optional[str] = "PENDING"
-    title: Optional[str] = "Alert"
-    message: Optional[str] = None
-    details: Optional[str] = None
-    created_at: Optional[datetime] = None
-    resolution: Optional[str] = None
-    model_config = ConfigDict(from_attributes=True)
 
 class ActivityCreate(BaseModel):
     activity_type: str
@@ -311,6 +308,9 @@ class TrendDay(BaseModel):
     checkins_completed: int
     checkins_missed: int
     conversations: int
+    daily_work_completed: Optional[int] = 0
+    daily_work_missed: Optional[int] = 0
+
 
 class TrendsResponse(BaseModel):
     days: List[TrendDay]
@@ -328,9 +328,30 @@ class MessageResponse(BaseModel):
     body: str
     created_at: datetime
     read_at: Optional[datetime] = None
+    model_config = ConfigDict(from_attributes=True)
 
-    class Config:
-        from_attributes = True
+class ConverseRequest(BaseModel):
+    session_id: Optional[str] = None
+    text: Optional[str] = None
+    elder_id: Optional[int] = None
+    elder_name: Optional[str] = None
+    gender: Optional[str] = None
+    language: Optional[str] = "en-IN"
+
+class ConverseAudioRequest(BaseModel):
+    session_id: Optional[str] = None
+    audio_base64: Optional[str] = None
+    elder_id: Optional[int] = None
+    gender: Optional[str] = None
+    language: Optional[str] = "hi-IN"
+
+class ConverseResponse(BaseModel):
+    reply_text: str
+    audio_base64: Optional[str] = None
+    intent: Optional[str] = "talk"
+    sos_action: Optional[Dict[str, Any]] = None
+
+
 
 # --- Module 4 Schemas ---
 class ReminderCreate(BaseModel):

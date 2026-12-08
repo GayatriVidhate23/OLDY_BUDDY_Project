@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
+import { storage } from '../../services/storage';
 import { theme } from '../../theme';
 import { BigButton } from '../../components/BigButton';
 import { fetchApi } from '../../services/api';
@@ -22,7 +22,7 @@ export default function ConsentScreen() {
         method: 'POST',
         body: JSON.stringify({ kind: 'voice_call' }),
       });
-      await SecureStore.setItemAsync('has_consented', 'true');
+      await storage.setItem('has_consented', 'true');
       router.replace('/(elder)/home');
     } catch (e: any) {
       setErrorMsg(e.message || 'Could not save your choice. Please try again.');

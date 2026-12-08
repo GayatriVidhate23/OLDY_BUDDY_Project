@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { theme } from '../theme';
 
 interface ElderBottomNavProps {
-  currentTab: 'talk' | 'reminders' | 'family' | 'care';
+  currentTab: 'talk' | 'reminders' | 'chat' | 'family' | 'care';
 }
 
 export function ElderBottomNav({ currentTab }: ElderBottomNavProps) {
@@ -13,6 +13,7 @@ export function ElderBottomNav({ currentTab }: ElderBottomNavProps) {
   const tabs = [
     { key: 'talk', label: 'Talk', icon: '🎙️', route: '/(elder)/buddy' as const },
     { key: 'reminders', label: 'Reminders', icon: '📅', route: '/(elder)/reminders' as const },
+    { key: 'chat', label: 'Chat', icon: '💬', route: '/(elder)/messages' as const },
     { key: 'family', label: 'Family', icon: '📞', route: '/(elder)/family' as const },
     { key: 'care', label: 'Care', icon: '🤲', route: '/(elder)/food' as const },
   ];
@@ -27,7 +28,7 @@ export function ElderBottomNav({ currentTab }: ElderBottomNavProps) {
             style={[styles.tabButton, isActive && styles.tabButtonActive]}
             onPress={() => {
               if (!isActive) {
-                router.replace(tab.route);
+                router.replace(tab.route as any);
               }
             }}
             activeOpacity={0.7}
@@ -46,11 +47,11 @@ export function ElderBottomNav({ currentTab }: ElderBottomNavProps) {
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
+    justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderTopWidth: 1,
     borderTopColor: '#EBE7DE',
     elevation: 8,
@@ -62,10 +63,10 @@ const styles = StyleSheet.create({
   tabButton: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    minWidth: 70,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 16,
+    minWidth: 58,
   },
   tabButtonActive: {
     backgroundColor: theme.colors.primaryLight,
@@ -75,7 +76,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   tabLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '500',
     color: '#64748B',
   },

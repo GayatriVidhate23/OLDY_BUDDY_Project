@@ -28,7 +28,8 @@ export default function ElderHomeScreen() {
   const monthDay = currentTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
   // Display user's name or friendly default
-  const displayName = user?.full_name ? `${user.full_name.split(' ')[0]} ji` : 'Sharma ji';
+  const rawName = user?.full_name?.split(' ')[0] || 'Sunita';
+  const displayName = rawName.endsWith('ji') ? rawName : `${rawName} ji`;
 
   return (
     <View style={styles.screen}>
@@ -42,7 +43,7 @@ export default function ElderHomeScreen() {
             <Text style={styles.greetingName}>{displayName}</Text>
           </View>
           <View style={styles.avatarWrap}>
-            <Text style={styles.avatarEmoji}>👴</Text>
+            <Text style={styles.avatarEmoji}>👵</Text>
           </View>
         </View>
 
@@ -89,7 +90,25 @@ export default function ElderHomeScreen() {
             </View>
           </TouchableOpacity>
 
-          {/* 2. My Reminders (Warm Peach Card) */}
+          {/* 2. Family Chat & Requests (Warm Lavender Card) */}
+          <TouchableOpacity 
+            style={styles.actionCard}
+            onPress={() => router.push('/(elder)/messages')}
+            activeOpacity={0.85}
+          >
+            <View style={[styles.peachIconCircle, { backgroundColor: '#EDE9FE' }]}>
+              <Text style={styles.peachCardIcon}>💬</Text>
+            </View>
+            <View style={styles.actionCardTextCol}>
+              <Text style={styles.actionCardTitleDark}>Family Chat & Requests</Text>
+              <Text style={styles.peachSubText}>Ask for groceries, doctor visit or chat</Text>
+            </View>
+            <View style={styles.actionCardArrowCircle}>
+              <Text style={styles.actionCardArrowDark}>➔</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* 3. My Reminders (Warm Peach Card) */}
           <TouchableOpacity 
             style={styles.actionCard}
             onPress={() => router.push('/(elder)/reminders')}
@@ -100,14 +119,14 @@ export default function ElderHomeScreen() {
             </View>
             <View style={styles.actionCardTextCol}>
               <Text style={styles.actionCardTitleDark}>My Reminders</Text>
-              <Text style={styles.peachSubText}>Heart medicine at 12:00 PM</Text>
+              <Text style={styles.peachSubText}>Daily medicines & schedule</Text>
             </View>
             <View style={styles.actionCardArrowCircle}>
               <Text style={styles.actionCardArrowDark}>➔</Text>
             </View>
           </TouchableOpacity>
 
-          {/* 3. Call Family (Light Cyan Card) */}
+          {/* 4. Call Family & Doctor (Light Cyan Card) */}
           <TouchableOpacity 
             style={styles.actionCard}
             onPress={() => router.push('/(elder)/family')}
@@ -117,8 +136,26 @@ export default function ElderHomeScreen() {
               <Text style={styles.cyanCardIcon}>📞</Text>
             </View>
             <View style={styles.actionCardTextCol}>
-              <Text style={styles.actionCardTitleDark}>Call Family</Text>
-              <Text style={styles.cyanSubText}>Call Priya (Daughter)</Text>
+              <Text style={styles.actionCardTitleDark}>Call Family & Doctor</Text>
+              <Text style={styles.cyanSubText}>Call Priya (Daughter) or Dr. Verma</Text>
+            </View>
+            <View style={styles.actionCardArrowCircle}>
+              <Text style={styles.actionCardArrowDark}>➔</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* 5. Care & Daily Support (Warm Gold Card) */}
+          <TouchableOpacity 
+            style={styles.actionCard}
+            onPress={() => router.push('/(elder)/food')}
+            activeOpacity={0.85}
+          >
+            <View style={[styles.cyanIconCircle, { backgroundColor: '#FEF3C7' }]}>
+              <Text style={styles.cyanCardIcon}>🤲</Text>
+            </View>
+            <View style={styles.actionCardTextCol}>
+              <Text style={styles.actionCardTitleDark}>Care & Daily Support</Text>
+              <Text style={styles.cyanSubText}>Order groceries, meal, or doctor checkup</Text>
             </View>
             <View style={styles.actionCardArrowCircle}>
               <Text style={styles.actionCardArrowDark}>➔</Text>

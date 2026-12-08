@@ -20,13 +20,15 @@ async def lifespan(app: FastAPI):
     global worker_task
     await init_db()
     worker_task = asyncio.create_task(notification_worker())
-    yield
-    if worker_task:
-        worker_task.cancel()
-        try:
-            await worker_task
-        except asyncio.CancelledError:
-            pass
+    try:
+        yield
+    finally:
+        if worker_task:
+            worker_task.cancel()
+            try:
+                await worker_task
+            except (asyncio.CancelledError, Exception):
+                pass
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
