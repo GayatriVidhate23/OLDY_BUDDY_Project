@@ -61,17 +61,6 @@ OLDY_BUDDY_Project/
 ├── releases/                 # Built Android APK artifacts
 │   └── OldyBuddy.apk
 │
-├── mobile-app/               # Expo React Native Mobile App
-│   ├── src/
-│   │   ├── app/(auth)/       # Login & Language selection
-│   │   ├── app/(elder)/      # Elder Home, AI Companion Buddy, Daily Status, SOS
-│   │   ├── app/(caregiver)/  # Caregiver Dashboard, Live Daily Schedule, Trends, Chat
-│   │   ├── components/       # Accessible UI Components
-│   │   └── services/         # API client & local persistence
-│   └── package.json
-│
-├── run_backend.bat           # Run FastAPI server on 0.0.0.0:8000
-├── run_mobile_web.bat        # Run mobile app in web browser
 └── README.md
 ```
 
@@ -90,7 +79,6 @@ cd backend
 
 ### 2. Run Voice Agent Only (Terminal)
 ```bash
-# Double-click run_backend.bat or run:
 cd backend
 # Text input + soft female Hindi/English voice reply:
 .venv\Scripts\python.exe scripts\test_voice_speaker.py
@@ -98,8 +86,6 @@ cd backend
 # Or with Bluetooth/external microphone (LiveKit console):
 .venv\Scripts\python.exe livekit_agent.py console --list-devices
 ```
-- API is available at `http://localhost:8000`
-- Swagger interactive docs at `http://localhost:8000/docs`
 
 ### 3. Run Mobile App
 ```bash
@@ -107,7 +93,6 @@ cd backend
 cd mobile-app
 npx expo start -c --go
 ```
-- Web interface opens at `http://localhost:8081`
 
 ### 3. Demo Credentials
 - **Elder:** `sunita@oldybuddy.com` / `elder`
