@@ -9,16 +9,18 @@ import urllib.parse
 import json
 
 def get_db_path():
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    backend_dir = os.path.dirname(script_dir)
     candidates = [
         "test.db",
         "backend/test.db",
-        os.path.join(os.path.dirname(__file__), "test.db"),
-        os.path.join(os.path.dirname(__file__), "backend", "test.db")
+        os.path.join(backend_dir, "test.db"),
+        os.path.join(script_dir, "test.db"),
     ]
     for c in candidates:
         if os.path.exists(c):
             return os.path.abspath(c)
-    return os.path.abspath("backend/test.db")
+    return os.path.join(backend_dir, "test.db")
 
 def generate_via_db():
     db_path = get_db_path()

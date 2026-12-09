@@ -23,6 +23,6 @@ echo Configuring reverse port forwarding for Expo (8081) and Backend (8000)...
 "%ANDROID_HOME%\platform-tools\adb.exe" reverse tcp:8000 tcp:8000
 
 echo Launching Oldy Buddy on Android Studio...
-cd /d "%~dp0mobile-app"
+cd /d "%~dp0..\..\mobile-app"
 npx expo start -c --android
 pause

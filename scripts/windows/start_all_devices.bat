@@ -8,10 +8,10 @@ set ANDROID_HOME=C:\Users\pimpa\AppData\Local\Android\Sdk
 set PATH=%PATH%;%ANDROID_HOME%\platform-tools;%ANDROID_HOME%\emulator
 
 echo 1. Launching Backend API server on http://0.0.0.0:8000...
-if exist "%~dp0backend\.venv\Scripts\python.exe" (
-    start "Oldy Buddy - Backend API" cmd /k "cd /d ""%~dp0backend"" && .venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000"
+if exist "%~dp0..\..\backend\.venv\Scripts\python.exe" (
+    start "Oldy Buddy - Backend API" cmd /k "cd /d ""%~dp0..\..\backend"" && .venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000"
 ) else (
-    start "Oldy Buddy - Backend API" cmd /k "cd /d ""%~dp0backend"" && python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000"
+    start "Oldy Buddy - Backend API" cmd /k "cd /d ""%~dp0..\..\backend"" && python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000"
 )
 
 echo 2. Checking Android Studio Emulator (Medium_Phone_API_37.0)...
@@ -37,6 +37,6 @@ echo    - SCAN the QR code with your Physical Phone (Expo Go)
 echo    - PRESS 'a' in this window to open on the Emulator!
 echo ========================================================
 echo.
-cd /d "%~dp0mobile-app"
+cd /d "%~dp0..\..\mobile-app"
 npx expo start -c --go
 pause
