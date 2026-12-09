@@ -11,8 +11,8 @@ export default function CareScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const elderId = user?.id || 1;
-  const rawName = user?.full_name?.split(' ')[0] || 'Sunita';
-  const elderName = rawName.endsWith('ji') ? rawName : `${rawName} ji`;
+  const rawName = user?.full_name?.split(' ')[0] || '';
+  const elderName = !rawName || rawName.toLowerCase() === 'sunita' ? "Ma'am" : (rawName.endsWith('ji') ? rawName : `${rawName} ji`);
 
   const [customText, setCustomText] = useState('');
   const [sending, setSending] = useState(false);

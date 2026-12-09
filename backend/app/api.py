@@ -887,10 +887,20 @@ async def api_ack_occurrence(oid: int, db: AsyncSession = Depends(get_db)):
 # --- AI Voice Companion Endpoints (Sarvam AI & Anti-Loneliness) ---
 from collections import OrderedDict
 from app.schemas import ConverseRequest, ConverseAudioRequest, ConverseResponse
+import re
 from app.intelligence.sarvam import SarvamLLM, SarvamSTT, SarvamTTS
 import base64
 
-DEFAULT_COMPANION_GREETING = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise ho?"
+DEFAULT_COMPANION_GREETING = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise hain?"
+
+
+def _sanitize_reply_no_personal_name(reply_text: str, honorific: str = "Ma'am") -> str:
+    """Replace any accidental personal-name greeting with polite honorific phrasing."""
+    if not reply_text:
+        return reply_text
+    cleaned = re.sub(r"\b(?:sunita|sharma)\s*(?:ji)?\b", honorific, reply_text, flags=re.IGNORECASE)
+    cleaned = re.sub(rf"\b{re.escape(honorific)}\s+{re.escape(honorific)}\b", honorific, cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
 _CONVERSE_SESSIONS: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _MAX_CONVERSE_SESSIONS = 500
 
@@ -909,13 +919,22 @@ def _get_converse_session(session_id: Optional[str]) -> dict[str, Any]:
     return state
 
 
+def _normalize_companion_language(language: Optional[str]) -> str:
+    """Restrict companion voice/text output strictly to English or Hindi."""
+    lang = (language or "").strip().lower()
+    if lang.startswith("en"):
+        return "en-IN"
+    return "hi-IN"
+
+
 async def _synthesize_companion_audio(text: str, sarvam_key: str, language: str = "hi-IN") -> Optional[str]:
-    """Synthesize companion reply using configured Sarvam cloned voice or Bulbul v3 fallback."""
+    """Synthesize companion reply using configured soft female Bulbul v3 voice (or opt-in clone)."""
     if not sarvam_key or not text or not text.strip():
         return None
     try:
-        tts = SarvamTTS(api_key=sarvam_key)
-        audio_bytes = await tts.synthesize(text[:500], language=language or "hi-IN")
+        resolved_lang = _normalize_companion_language(language)
+        tts = SarvamTTS(api_key=sarvam_key, pace=0.94)
+        audio_bytes = await tts.synthesize(text[:500], language=resolved_lang)
         if audio_bytes:
             return base64.b64encode(audio_bytes).decode("utf-8")
     except Exception as e:
@@ -951,36 +970,53 @@ def resolve_elder_identity(
     return "Sir", "male", "respected elder gentleman"
 
 
-def build_companion_system_prompt(honorific: str = "Ma'am", gender: str = "female") -> str:
+def build_companion_system_prompt(honorific: str = "Ma'am", gender: str = "female", language: str = "hi-IN") -> str:
     resolved_honorific, resolved_gender, _ = resolve_elder_identity(None, gender)
     if honorific in ("Ma'am", "Sir", "Ji"):
         resolved_honorific = honorific
+    resolved_lang = _normalize_companion_language(language)
+
+    if resolved_lang == "en-IN":
+        return f"""You are Oldy Buddy, a soft-spoken, warm, gentle Indian female voice companion for elderly seniors living in India.
+You MUST speak ONLY in warm, clear, soft Indian English — NEVER reply in Hindi, Marathi, or any other language.
+
+CRITICAL ADDRESSING & RESPECT RULES:
+- Address the user respectfully and politely as "{resolved_honorific}".
+- NEVER speak the user's personal name or email name under any circumstances.
+- Speak as a calm, affectionate Indian female companion ("Please take your time, {resolved_honorific}", "I am right here listening to you").
+
+VOICE, TONE & SPEED RULES:
+- Speak in a soft, gentle, soothing tone in short, clear sentences (1 to 2 short sentences max) so replies are quick and comforting.
+- Do NOT repeat your greeting or introduction in ongoing turns — answer directly and warmly.
+- If mentioning your name, say "My name is Oldy Buddy".
+- EMERGENCY & SOS: If {resolved_honorific} reports a fall, chest pain, breathing trouble, or urgent distress, respond calmly:
+  "Please don't worry, {resolved_honorific}. I have alerted your caregiver, ambulance 108, and police 112 right away. Sit comfortably, I am right here with you."
+"""
 
     if resolved_gender == "female":
         gender_guidelines = f"""CRITICAL ADDRESSING & RESPECT RULES:
-- Address the user respectfully as "{resolved_honorific}", "Ji", or "Aap".
-- NEVER speak the user's personal name (never say "Sunita ji" or any personal name).
-- Keep warm, simple, natural Hindi conversational phrasing ("Aap kaise ho?", "sab theek?", "aap aaram se bataiye"). Avoid stiff or overly formal phrasing like "kaisi hain".
+- Address the user respectfully and politely as "{resolved_honorific}" or "आप".
+- NEVER speak the user's personal name or email name under any circumstances.
+- Speak as a soft, gentle, warm Indian female companion using feminine Hindi grammar ("जी मैम", "आप कैसी हैं?", "मैं आपकी क्या मदद कर सकती हूँ?", "मैं यहीं सुन रही हूँ"). Never use casual "हो", "तू", or "तुम".
 - Never use male terms for the user ("Sir", "Dada ji", "Nana ji")."""
     else:
         gender_guidelines = f"""CRITICAL ADDRESSING & RESPECT RULES:
-- Address the user respectfully as "{resolved_honorific}", "Ji", or "Aap".
-- NEVER speak the user's personal name (never say any personal name).
-- Keep masculine polite Hindi grammar for the user ("Aap kaise hain", "aap bata sakte hain", "aap akele nahi hain")."""
+- Address the user respectfully as "{resolved_honorific}", "जी", or "आप".
+- NEVER speak the user's personal name or email name.
+- Speak as a soft, gentle Indian female companion using feminine self-reference ("मैं आपकी मदद कर सकती हूँ", "मैं यहीं सुन रही हूँ") and polite masculine address ("आप कैसे हैं?", "आप आराम से बता सकते हैं")."""
 
-    return f"""You are Oldy Buddy, a warm, calm, patient, human-like companion for elderly seniors living in India.
-You MUST speak and sound like a caring, respectful family companion — NEVER robotic or repetitive.
+    return f"""You are Oldy Buddy, a soft-spoken, warm, gentle female voice companion for elderly seniors living in India.
+You MUST sound like a caring, affectionate Indian female family companion — NEVER robotic, harsh, or repetitive.
 
 {gender_guidelines}
 
-VOICE, TONE & CONVERSATION FLOW:
-- Speak calmly, politely, and warmly in short, clear sentences (1 to 3 short sentences max) with natural punctuation pauses.
-- Do NOT repeat "Hello Ma'am, main Oldy Buddy hoon" or restart the greeting in ongoing turns — answer directly and naturally.
-- Match the user's language smoothly across English, Hindi, and natural Hinglish.
-- Use gentle conversational markers naturally ("Haan ji bilkul,", "Bilkul aaram se bataiye,", "Main sun raha hoon").
-- If they feel lonely or unwell, reassure them warmly and patiently.
+VOICE, TONE & SPEED RULES:
+- Speak in a soft, soothing, calm tone in short, clear sentences (1 to 2 short sentences max) so replies are quick and gentle.
+- Do NOT repeat your greeting or introduction in ongoing turns — answer directly and warmly.
+- REPLY LANGUAGE & TONE: Reply cleanly in simple, soft everyday conversational Hindi (clear Devanagari script) OR clean Indian English if the user asks in English. Avoid stiff textbook/Sanskritized Hindi words and avoid unnecessary English mixing inside Hindi sentences. Never mix Latin and Devanagari inside one word. If mentioning your name, say 'मेरा नाम, Oldy Buddy है'. Never reply in Marathi or any other third language.
+- If they feel lonely or unwell, reassure them softly and warmly.
 - EMERGENCY & SOS: If {resolved_honorific} reports a fall ("fell down", "gir gayi", "gir gaya"), chest pain, breathing trouble, or urgent distress, respond calmly:
-  "Ghabraiye mat {resolved_honorific}. Maine turant aapke caregiver, ambulance 108, aur police 112 ke liye emergency alert bhej diya hai. Aap aaram se baithiye, main yahin hoon."
+  "मैम, बिल्कुल मत घबराइए। मैंने तुरंत आपके केयरगिवर, एम्बुलेंस १०८ और पुलिस ११२ को अलर्ट भेज दिया है। आप आराम से बैठिए, मैं यहीं आपके साथ हूँ।"
 """
 
 
@@ -996,8 +1032,9 @@ def generate_local_empathy_reply(
     txt = (user_text or "").lower().strip()
     is_fem = (resolved_gender == "female")
 
-    not_alone = "bilkul akeli nahi hain" if is_fem else "bilkul akele nahi hain"
-    walk_tense = "ghoomne gayi theen" if is_fem else "ghoomne gaye the"
+    not_alone = "बिल्कुल अकेली नहीं हैं" if is_fem else "बिल्कुल अकेले नहीं हैं"
+    walk_tense = "घूमने गई थीं" if is_fem else "घूमने गए थे"
+    deva_honorific = "मैम" if resolved_honorific == "Ma'am" else ("सर" if resolved_honorific == "Sir" else "जी")
 
     if not txt or txt in {"start", "open", "init"}:
         return DEFAULT_COMPANION_GREETING if is_fem else "Hello Sir, main Oldy Buddy hoon. Aap kaise hain?"
@@ -1005,24 +1042,24 @@ def generate_local_empathy_reply(
     if any(w in txt for w in ["namaste", "hello", "hi", "kaise ho", "kaisa hai"]):
         if not is_ongoing:
             return DEFAULT_COMPANION_GREETING if is_fem else "Hello Sir, main Oldy Buddy hoon. Aap kaise hain?"
-        return f"Ji {resolved_honorific}, main bilkul theek hoon. Aap bataiye, abhi aapko kis cheez ki zaroorat hai?"
+        return f"जी {deva_honorific}, मैं बिल्कुल ठीक हूँ। बताइए, मैं आपकी क्या मदद कर सकती हूँ?"
 
     if any(w in txt for w in ["lonely", "alone", "akele", "akela", "akeli", "bura lag raha", "sad", "udas", "mann nahi lag raha"]):
-        return f"Aap {not_alone} {resolved_honorific}, main hamesha aapke saath hoon. Dil ki jo bhi baat ho, aaram se bataiye."
+        return f"आप {not_alone} {deva_honorific}, मैं हमेशा आपके साथ हूँ। बिल्कुल चिंता मत कीजिए, दिल की बात आराम से बताइए।"
 
     if any(w in txt for w in ["walk", "tahal", "sair", "ghoomne", "park"]):
-        return f"Shaam ki walk se sehat aur mann dono taaza rehte hain {resolved_honorific}. Kya aaj aap {walk_tense}, ya abhi chai ke baad jaane ka plan hai?"
+        return f"शाम को टहलने से तबीयत और मन दोनों अच्छे रहते हैं {deva_honorific}। क्या आज आप {walk_tense}, या चाय के बाद जाने का मन है?"
 
     if any(w in txt for w in ["chai", "tea", "nashta", "khana", "lunch", "dinner", "bhook", "grocery", "groceries"]):
-        return f"Ji {resolved_honorific}, samay par khana aur chai bahut zaroori hai. Agar aapko groceries ya kuch mangaana ho, toh mujhe bataiye."
+        return f"जी {deva_honorific}, समय पर खाना और चाय बहुत ज़रूरी है। अगर आपको कोई सामान मँगवाना हो, तो मुझे बताइए।"
 
     if any(w in txt for w in ["story", "kahani", "kissa", "song", "geet", "purani baatein"]):
-        return f"Mujhe purani yaadein aur kahaniyan sunna bahut pasand hai {resolved_honorific}. Aap apne bachpan ki koi pyaari baat sunaiye na?"
+        return f"मुझे पुरानी यादें और कहानियाँ सुनना बहुत अच्छा लगता है {deva_honorific}। आप कोई प्यारी बात सुनाइए न?"
 
     if any(w in txt for w in ["dawa", "medicine", "dawai", "tabiyat", "dard", "pain", "doctor"]):
-        return f"Apni tabiyat ka poora dhyan rakhiye {resolved_honorific}. Dawaai samay par lijiye aur thoda aaram kijiye, main yahin aapke saath hoon."
+        return f"अपनी सेहत का पूरा ध्यान रखिए {deva_honorific}। दवाई समय पर लीजिए और थोड़ा आराम कीजिए, मैं यहीं आपके साथ हूँ।"
 
-    return f"Ji {resolved_honorific}, aapki baat sunkar accha laga. Main yahin sun raha hoon, aap aaram se aage bataiye."
+    return f"जी {deva_honorific}, आपकी बात सुनकर अच्छा लगा। मैं यहीं सुन रही हूँ, आप आराम से बताइए।"
 
 
 @router.post("/v1/converse", response_model=ConverseResponse)
@@ -1054,7 +1091,8 @@ async def converse_companion(req: ConverseRequest, db: AsyncSession = Depends(ge
                 gender = pref_dict["gender"]
 
     honorific, resolved_gender, _ = resolve_elder_identity(hint_name, gender, pref_dict)
-    system_prompt = build_companion_system_prompt(honorific, resolved_gender)
+    resolved_lang = _normalize_companion_language(req.language)
+    system_prompt = build_companion_system_prompt(honorific, resolved_gender, language=resolved_lang)
 
     # 2. Greet ONLY when a new conversation / voice session starts
     txt_lower = user_text.lower()
@@ -1119,7 +1157,7 @@ async def converse_companion(req: ConverseRequest, db: AsyncSession = Depends(ge
         
         sos_reply = (
             f"{honorific}, bilkul ghabraiye mat. Maine turant aapke caregiver ({cg_name}) ko message aur emergency alert bhej diya hai, "
-            f"aur ambulance 108 tatha police 112 ko connect kiya ja raha hai. Aap aaram se baithiye."
+            f"aur ambulance 108 aur police 112 ko connect kiya ja raha hai. Aap aaram se baithiye."
         )
         session_state["greeted"] = True
         session_state["history"] = (session_state["history"] + [
@@ -1156,10 +1194,11 @@ async def converse_companion(req: ConverseRequest, db: AsyncSession = Depends(ge
                 *session_state["history"][-6:],
                 {"role": "user", "content": user_text},
             ]
-            reply_text = await llm.complete(messages, max_tokens=150, temperature=0.5)
+            reply_text = await llm.complete(messages, max_tokens=95, temperature=0.45)
+            reply_text = _sanitize_reply_no_personal_name(reply_text, honorific=honorific)
         except Exception as e:
             print(f"Sarvam LLM call exception, falling back: {e}")
-            
+
     if not reply_text:
         reply_text = generate_local_empathy_reply(
             user_text,
@@ -1167,6 +1206,7 @@ async def converse_companion(req: ConverseRequest, db: AsyncSession = Depends(ge
             gender=resolved_gender,
             is_ongoing=session_state["greeted"],
         )
+    reply_text = _sanitize_reply_no_personal_name(reply_text, honorific=honorific)
 
     session_state["greeted"] = True
     session_state["history"] = (session_state["history"] + [
@@ -1196,23 +1236,43 @@ async def converse_companion(req: ConverseRequest, db: AsyncSession = Depends(ge
 async def converse_companion_audio(req: ConverseAudioRequest, db: AsyncSession = Depends(get_db)):
     elder_id = req.elder_id or 1
     sarvam_key = os.environ.get("SARVAM_API_KEY", "")
+    resolved_lang = _normalize_companion_language(req.language)
     transcribed_text = ""
-    
+
     if req.audio_base64 and sarvam_key:
         try:
             stt = SarvamSTT(api_key=sarvam_key)
             raw_audio = base64.b64decode(req.audio_base64)
-            transcribed_text = await stt.transcribe(raw_audio, language=req.language or "hi-IN")
+            transcribed_text = (await stt.transcribe(raw_audio, language=resolved_lang)).strip()
         except Exception as e:
             print(f"STT error: {e}")
-            
+
     if not transcribed_text:
-        transcribed_text = "Namaste, mujhe aapse baat karke accha laga."
-        
-    return await converse_companion(
-        ConverseRequest(session_id=req.session_id, text=transcribed_text, elder_id=elder_id, gender=req.gender, language=req.language),
-        db=db
+        unclear_reply = (
+            "Sorry, I could not hear you clearly. Could you please speak once more?"
+            if resolved_lang == "en-IN"
+            else "Sorry मैम, मुझे आपकी आवाज़ साफ़ नहीं सुनाई दी। प्लीज़ एक बार फिर बोलेंगी?"
+        )
+        audio_b64 = await _synthesize_companion_audio(unclear_reply, sarvam_key, resolved_lang)
+        return ConverseResponse(
+            reply_text=unclear_reply,
+            audio_base64=audio_b64,
+            transcript="",
+            intent="talk",
+        )
+
+    resp = await converse_companion(
+        ConverseRequest(
+            session_id=req.session_id,
+            text=transcribed_text,
+            elder_id=elder_id,
+            gender=req.gender,
+            language=resolved_lang,
+        ),
+        db=db,
     )
+    resp.transcript = transcribed_text
+    return resp
 
 
 # --- LiveKit Token Generation for Real-time Voice Agent ---

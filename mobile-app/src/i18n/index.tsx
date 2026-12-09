@@ -1,7 +1,7 @@
 import { useState, createContext, useContext, useEffect } from 'react';
 import { storage } from '../services/storage';
 
-type LanguageCode = 'en' | 'hi' | 'mr';
+type LanguageCode = 'en' | 'hi';
 
 const translations = {
   en: {
@@ -18,28 +18,16 @@ const translations = {
   },
   hi: {
     hello: 'नमस्ते',
-    talkToBuddy: 'बडी से बात करें', // TODO: needs native-speaker review
-    myReminders: 'मेरे रिमाइंडर', // TODO: needs native-speaker review
-    callFamily: 'परिवार को कॉल करें', // TODO: needs native-speaker review
-    iNeedHelp: 'मुझे मदद चाहिए', // TODO: needs native-speaker review
-    login: 'लॉग इन करें', // TODO: needs native-speaker review
-    signOut: 'साइन आउट', // TODO: needs native-speaker review
-    elderGreeting: 'नमस्ते, मैं आपका बडी हूँ', // TODO: needs native-speaker review
-    isMomOkay: 'क्या माँ ठीक हैं?', // TODO: needs native-speaker review
-    notSupported: 'इस ऐप में समर्थित नहीं है', // TODO: needs native-speaker review
+    talkToBuddy: 'बडी से बात करें',
+    myReminders: 'मेरे रिमाइंडर',
+    callFamily: 'परिवार को कॉल करें',
+    iNeedHelp: 'मुझे मदद चाहिए',
+    login: 'लॉग इन करें',
+    signOut: 'साइन आउट',
+    elderGreeting: 'नमस्ते, मैं आपका बडी हूँ',
+    isMomOkay: 'क्या माँ ठीक हैं?',
+    notSupported: 'इस ऐप में समर्थित नहीं है',
   },
-  mr: {
-    hello: 'नमस्कार',
-    talkToBuddy: 'बडीशी बोला', // TODO: needs native-speaker review
-    myReminders: 'माझे रिमाइंडर्स', // TODO: needs native-speaker review
-    callFamily: 'कुटुंबाला कॉल करा', // TODO: needs native-speaker review
-    iNeedHelp: 'मला मदत हवी आहे', // TODO: needs native-speaker review
-    login: 'लॉग इन करा', // TODO: needs native-speaker review
-    signOut: 'साइन आउट', // TODO: needs native-speaker review
-    elderGreeting: 'नमस्कार, मी तुमचा बडी आहे', // TODO: needs native-speaker review
-    isMomOkay: 'आई ठीक आहे का?', // TODO: needs native-speaker review
-    notSupported: 'या अॅपमध्ये समर्थित नाही', // TODO: needs native-speaker review
-  }
 };
 
 type Translations = typeof translations.en;
@@ -58,8 +46,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     storage.getItem('language_pref').then((val) => {
-      if (val === 'en' || val === 'hi' || val === 'mr') {
+      if (val === 'en' || val === 'hi') {
         setLangState(val);
+      } else if (val) {
+        setLangState('hi');
       }
       setLoaded(true);
     });

@@ -37,7 +37,7 @@ export default function ProfileScreen() {
             <Text style={styles.avatarEmoji}>👴</Text>
           </View>
           
-          <Text style={styles.userName}>{user?.full_name || 'Sunita Sharma'}</Text>
+          <Text style={styles.userName}>{user?.full_name && !user.full_name.toLowerCase().includes('sunita') ? user.full_name : "Ma'am"}</Text>
           <Text style={styles.userRole}>Elder Companion Account</Text>
 
           <View style={styles.divider} />
@@ -49,7 +49,7 @@ export default function ProfileScreen() {
 
           <View style={styles.row}>
             <Text style={styles.label}>Language:</Text>
-            <Text style={styles.val}>मराठी / English</Text>
+            <Text style={styles.val}>Hindi / English</Text>
           </View>
 
           <View style={styles.row}>

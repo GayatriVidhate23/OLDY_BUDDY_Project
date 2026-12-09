@@ -1,11 +1,16 @@
 """Sarvam.ai provider implementations for STT, LLM, and TTS using async httpx."""
 
+import re
 import os
+import io
 import json
 import uuid
+import wave
 import base64
 import asyncio
 import logging
+import weakref
+from array import array
 from typing import Any, Optional
 import httpx
 
@@ -17,7 +22,289 @@ logger = logging.getLogger(__name__)
 DEFAULT_SARVAM_BASE_URL = "https://api.sarvam.ai"
 DEFAULT_SARVAM_CLONE_WS_URL = "wss://api.sarvam.ai/voices/clone/ws"
 DEFAULT_TIMEOUT_SECONDS = 30.0
-DEFAULT_BULBUL_V3_SPEAKER = "ashutosh"
+DEFAULT_BULBUL_V3_SPEAKER = "neha"
+DEFAULT_TTS_PACE = 0.94
+
+_LOOP_HTTP_CLIENTS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_shared_http_client(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> httpx.AsyncClient:
+    """Reuse a keep-alive AsyncClient per event loop to avoid repeated TLS handshake latency."""
+    loop = asyncio.get_running_loop()
+    client = _LOOP_HTTP_CLIENTS.get(loop)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            timeout=timeout,
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+        _LOOP_HTTP_CLIENTS[loop] = client
+    return client
+
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_HINDI_CUE_RE = re.compile(
+    r"\b("
+    r"hoon|hai|hain|aap|aapka|aapki|aapke|aapko|kaise|kaisa|kaisi|kripaya|kripya|"
+    r"madad|bataiye|batayiye|batao|dawa|dawaai|dawai|tabiyat|chinta|ghabraiye|"
+    r"bilkul|aaram|baithiye|yahin|samay|accha|achha|sakta|sakti|sakte|hum|"
+    r"mera|meri|mere|mujhe|aaj|kya|nahi|nahin|theek|thik|karoon|kijiye|karein|samajh|lekin|kyunki|agar|"
+    r"zaroorat|zaroori|hamesha|saath|rakhiye|lijiye|bhook|khana|chai|shaam|"
+    r"subah|raat|sehat|ghoomne|chahiye|sunai|diya|gayi|gaya|mat|turant|bhej|"
+    r"dhyan|bolengi|kshama|vinamra|sunkar|akele|akeli|akela|udas|paani|pareshan|"
+    r"namaste|ji|mein|ghar|khush|lena|lene|dena"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# Multi-word phrases first, followed by individual Romanized Hinglish/Hindi words
+_ROMAN_TO_DEVANAGARI_PAIRS: tuple[tuple[str, str], ...] = (
+    ("ओल्डी बड्डी", "Oldie Buddy"),
+    ("ओल्डी बडी", "Oldie Buddy"),
+    ("oldy buddy", "Oldie Buddy"),
+    ("oldy", "Oldie"),
+    ("ma'am", "मैम"),
+    ("maam", "मैम"),
+    ("mam", "मैम"),
+    ("namaste", "नमस्ते"),
+    ("hello", "हैलो"),
+    ("sir", "सर"),
+    ("ji", "जी"),
+    ("main", "मैं"),
+    ("mein", "में"),
+    ("hoon", "हूँ"),
+    ("hain", "हैं"),
+    ("hai", "है"),
+    ("ho", "हो"),
+    ("aapka", "आपका"),
+    ("aapki", "आपकी"),
+    ("aapke", "आपके"),
+    ("aapko", "आपको"),
+    ("aapse", "आपसे"),
+    ("aap", "आप"),
+    ("kaise", "कैसे"),
+    ("kaisa", "कैसा"),
+    ("kaisi", "कैसी"),
+    ("kripaya", "कृपया"),
+    ("kripya", "कृपया"),
+    ("bataiye", "बताइए"),
+    ("batayiye", "बताइए"),
+    ("batao", "बताओ"),
+    ("sunaiye", "सुनाइए"),
+    ("madad", "मदद"),
+    ("karoon", "करूँ"),
+    ("karu", "करूँ"),
+    ("karein", "करें"),
+    ("karen", "करें"),
+    ("kijiye", "कीजिए"),
+    ("kar", "कर"),
+    ("sakta", "सकता"),
+    ("sakti", "सकती"),
+    ("sakte", "सकते"),
+    ("mera", "मेरा"),
+    ("meri", "मेरी"),
+    ("mere", "मेरे"),
+    ("mujhe", "मुझे"),
+    ("hum", "हम"),
+    ("kya", "क्या"),
+    ("kyon", "क्यों"),
+    ("kyun", "क्यूँ"),
+    ("abhi", "अभी"),
+    ("aaj", "आज"),
+    ("kal", "कल"),
+    ("ab", "अब"),
+    ("bilkul", "बिल्कुल"),
+    ("chinta", "चिंता"),
+    ("ghabraiye", "घबराइए"),
+    ("mat", "मत"),
+    ("theek", "ठीक"),
+    ("thik", "ठीक"),
+    ("accha", "अच्छा"),
+    ("achha", "अच्छा"),
+    ("aaram", "आराम"),
+    ("baithiye", "बैठिए"),
+    ("yahin", "यहीं"),
+    ("hamesha", "हमेशा"),
+    ("saath", "साथ"),
+    ("tabiyat", "तबीयत"),
+    ("sehat", "सेहत"),
+    ("dawaai", "दवाई"),
+    ("dawai", "दवाई"),
+    ("dawa", "दवा"),
+    ("dard", "दर्द"),
+    ("samajh", "समझ"),
+    ("pareshan", "परेशान"),
+    ("lekin", "लेकिन"),
+    ("kyunki", "क्योंकि"),
+    ("agar", "अगर"),
+    ("khush", "ख़ुश"),
+    ("ghar", "घर"),
+    ("lene", "लेने"),
+    ("lena", "लेना"),
+    ("dena", "देना"),
+    ("karna", "करना"),
+    ("karni", "करनी"),
+    ("karo", "करो"),
+    ("rahe", "रहे"),
+    ("rahein", "रहें"),
+    ("samay", "समय"),
+    ("poora", "पूरा"),
+    ("dhyan", "ध्यान"),
+    ("rakhiye", "रखिए"),
+    ("lijiye", "लीजिए"),
+    ("khana", "खाना"),
+    ("chai", "चाय"),
+    ("nashta", "नाश्ता"),
+    ("paani", "पानी"),
+    ("bhook", "भूख"),
+    ("nahin", "नहीं"),
+    ("nahi", "नहीं"),
+    ("aur", "और"),
+    ("ya", "या"),
+    ("toh", "तो"),
+    ("bhi", "भी"),
+    ("ke", "के"),
+    ("ki", "की"),
+    ("ka", "का"),
+    ("ko", "को"),
+    ("se", "से"),
+    ("ne", "ने"),
+    ("par", "पर"),
+    ("liya", "लिया"),
+    ("diya", "दिया"),
+    ("bhej", "भेज"),
+    ("turant", "तुरंत"),
+    ("zaroorat", "ज़रूरत"),
+    ("zarurat", "ज़रूरत"),
+    ("zaroori", "ज़रूरी"),
+    ("cheez", "चीज़"),
+    ("kis", "किस"),
+    ("koi", "कोई"),
+    ("kuch", "कुछ"),
+    ("mann", "मन"),
+    ("dil", "दिल"),
+    ("baatein", "बातें"),
+    ("baat", "बात"),
+    ("pyaari", "प्यारी"),
+    ("bachpan", "बचपन"),
+    ("kahaniyan", "कहानियाँ"),
+    ("kahani", "कहानी"),
+    ("shaam", "शाम"),
+    ("subah", "सुबह"),
+    ("raat", "रात"),
+    ("ghoomne", "घूमने"),
+    ("akeli", "अकेली"),
+    ("akela", "अकेला"),
+    ("akele", "अकेले"),
+    ("udas", "उदास"),
+    ("sunkar", "सुनकर"),
+    ("sun", "सुन"),
+    ("raha", "रहा"),
+    ("rahi", "रही"),
+    ("aage", "आगे"),
+    ("kshama", "क्षमा"),
+    ("aawaaz", "आवाज़"),
+    ("saaf", "साफ़"),
+    ("sunai", "सुनाई"),
+    ("phir", "फिर"),
+    ("bolengi", "बोलेंगी"),
+    ("liye", "लिए"),
+    ("maine", "मैंने"),
+    ("aapne", "आपने"),
+    ("apne", "अपने"),
+    ("unki", "उनकी"),
+    ("dono", "दोनों"),
+    ("taaza", "ताज़ा"),
+    ("rehte", "रहते"),
+    ("pasand", "पसंद"),
+    ("lag", "लग"),
+    ("bura", "बुरा"),
+    ("di", "दी"),
+    ("pehle", "पहले"),
+    ("shuru", "शुरू"),
+)
+
+_ROMAN_TO_DEVANAGARI_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(rf"(?<![A-Za-z0-9_]){re.escape(src)}(?![A-Za-z0-9_])", re.IGNORECASE), dst)
+    for src, dst in _ROMAN_TO_DEVANAGARI_PAIRS
+)
+
+
+def normalize_hindi_text_for_tts(text: str, language: str = "hi-IN") -> str:
+    """Convert Romanized Hinglish tokens to Devanagari for crystal-clear Hindi TTS pronunciation."""
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return ""
+    if not (language or "").strip().lower().startswith("hi"):
+        return cleaned
+    if not _DEVANAGARI_RE.search(cleaned) and not _HINDI_CUE_RE.search(cleaned):
+        return cleaned
+
+    out = cleaned
+    for pattern, replacement in _ROMAN_TO_DEVANAGARI_PATTERNS:
+        out = pattern.sub(replacement, out)
+    # Replace ASCII sentence period immediately after Devanagari text with danda for natural pauses
+    out = re.sub(r"(?<=[\u0900-\u097F])\.(?=\s|$)", "।", out)
+    return out
+
+
+def _resolve_sarvam_voice_id(voice_id: Optional[str]) -> str:
+    """Resolve optional cloned voice ID; default to Bulbul v3 unless cloned voice is explicitly enabled."""
+    if voice_id is not None:
+        return voice_id.strip()
+    if os.getenv("SARVAM_USE_CLONED_VOICE", "").strip().lower() == "true":
+        return os.getenv("SARVAM_VOICE_ID", "").strip()
+    return ""
+
+
+def normalize_wav_audio(audio_bytes: bytes, target_peak_ratio: float = 0.80) -> bytes:
+    """Peak-normalize 16-bit PCM WAV audio and apply smooth 10ms fades to avoid clipping/pops."""
+    if not audio_bytes or len(audio_bytes) < 44 or not audio_bytes.startswith(b"RIFF"):
+        return audio_bytes
+    try:
+        with wave.open(io.BytesIO(audio_bytes), "rb") as wf_in:
+            nchannels = wf_in.getnchannels()
+            sampwidth = wf_in.getsampwidth()
+            framerate = wf_in.getframerate()
+            comptype = wf_in.getcomptype()
+            raw_frames = wf_in.readframes(wf_in.getnframes())
+        if sampwidth != 2 or comptype != "NONE" or not raw_frames:
+            return audio_bytes
+
+        samples = array("h")
+        samples.frombytes(raw_frames)
+        if not samples:
+            return audio_bytes
+
+        max_abs = max((abs(s) for s in samples), default=0)
+        target_peak = max(1, int(32767 * target_peak_ratio))
+        scale = (target_peak / max_abs) if max_abs > 0 else 1.0
+        # Avoid amplifying near-silence background hiss excessively
+        scale = min(scale, 4.0)
+
+        fade_samples = min(len(samples) // 4, max(1, int((framerate * 0.01) * nchannels)))
+        total_len = len(samples)
+        for i in range(total_len):
+            val = samples[i] * scale
+            if i < fade_samples:
+                val *= i / fade_samples
+            elif i >= total_len - fade_samples:
+                val *= (total_len - 1 - i) / fade_samples
+            if val > 32767:
+                val = 32767
+            elif val < -32768:
+                val = -32768
+            samples[i] = int(val)
+
+        out_buf = io.BytesIO()
+        with wave.open(out_buf, "wb") as wf_out:
+            wf_out.setnchannels(nchannels)
+            wf_out.setsampwidth(sampwidth)
+            wf_out.setframerate(framerate)
+            wf_out.writeframes(samples.tobytes())
+        return out_buf.getvalue()
+    except Exception:
+        return audio_bytes
 
 
 class SarvamSTT(STTProvider):
@@ -37,6 +324,23 @@ class SarvamSTT(STTProvider):
         self.model = model
         self.timeout = timeout
 
+    @staticmethod
+    def _detect_audio_upload_meta(audio_bytes: bytes) -> tuple[str, str]:
+        """Infer filename and MIME type from audio container header for Sarvam STT."""
+        if len(audio_bytes) >= 12 and audio_bytes.startswith(b"RIFF") and audio_bytes[8:12] == b"WAVE":
+            return "input.wav", "audio/wav"
+        if len(audio_bytes) >= 8 and audio_bytes[4:8] == b"ftyp":
+            return "input.m4a", "audio/mp4"
+        if len(audio_bytes) >= 2 and audio_bytes[0] == 0xFF and (audio_bytes[1] & 0xF6) == 0xF0:
+            return "input.aac", "audio/aac"
+        if audio_bytes.startswith(b"ID3") or (len(audio_bytes) >= 2 and audio_bytes[0] == 0xFF and (audio_bytes[1] & 0xE0) == 0xE0):
+            return "input.mp3", "audio/mpeg"
+        if audio_bytes.startswith(b"OggS"):
+            return "input.ogg", "audio/ogg"
+        if audio_bytes.startswith(b"\x1aE\xdf\xa3"):
+            return "input.webm", "audio/webm"
+        return "input.wav", "audio/wav"
+
     async def transcribe(self, audio_bytes: bytes, language: str = "hi-IN") -> str:
         """Transcribe speech audio bytes into text via Sarvam STT REST API."""
         if not audio_bytes:
@@ -44,15 +348,18 @@ class SarvamSTT(STTProvider):
 
         endpoint = f"{self.base_url}/speech-to-text"
         headers = {"api-subscription-key": self.api_key}
-        files = {"file": ("input.wav", audio_bytes, "audio/wav")}
+        fname, mime = self._detect_audio_upload_meta(audio_bytes)
+        files = {"file": (fname, audio_bytes, mime)}
         data = {
             "model": self.model,
             "language_code": language,
         }
+        if self.model == "saaras:v4" and (language or "").lower().startswith("hi"):
+            data["mode"] = "codemix"
 
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(endpoint, headers=headers, files=files, data=data)
+            client = _get_shared_http_client(self.timeout)
+            response = await client.post(endpoint, headers=headers, files=files, data=data)
 
             if response.status_code != 200:
                 raise ProviderError(
@@ -110,8 +417,8 @@ class SarvamLLM(LLMProvider):
         }
 
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(endpoint, headers=headers, json=payload)
+            client = _get_shared_http_client(self.timeout)
+            response = await client.post(endpoint, headers=headers, json=payload)
 
             if response.status_code != 200:
                 raise ProviderError(
@@ -150,7 +457,7 @@ class SarvamTTS(TTSProvider):
         model: str = "bulbul:v3",
         speaker: Optional[str] = None,
         voice_id: Optional[str] = None,
-        pace: float = 0.92,
+        pace: float = DEFAULT_TTS_PACE,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
         if not api_key:
@@ -159,8 +466,7 @@ class SarvamTTS(TTSProvider):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.speaker = speaker or os.getenv("SARVAM_TTS_SPEAKER") or DEFAULT_BULBUL_V3_SPEAKER
-        env_voice_id = os.getenv("SARVAM_VOICE_ID", "").strip()
-        self.voice_id = env_voice_id if voice_id is None else voice_id.strip()
+        self.voice_id = _resolve_sarvam_voice_id(voice_id)
         self.pace = pace
         self.timeout = timeout
 
@@ -218,8 +524,8 @@ class SarvamTTS(TTSProvider):
         if self.model == "bulbul:v2":
             payload["enable_preprocessing"] = True
 
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            response = await client.post(endpoint, headers=headers, json=payload)
+        client = _get_shared_http_client(self.timeout)
+        response = await client.post(endpoint, headers=headers, json=payload)
 
         if response.status_code != 200:
             raise ProviderError(
@@ -240,13 +546,17 @@ class SarvamTTS(TTSProvider):
         if not text or not text.strip():
             raise ProviderError("Cannot synthesize empty text", provider_name="SarvamTTS")
 
+        spoken_text = normalize_hindi_text_for_tts(text, language=language)
+
         try:
             if self.voice_id:
                 try:
-                    return await self._synthesize_cloned(text, language)
+                    raw = await self._synthesize_cloned(spoken_text, language)
+                    return normalize_wav_audio(raw)
                 except Exception as clone_err:
                     logger.warning("Cloned TTS failed (%s); falling back to %s (%s)", clone_err, self.model, self.speaker)
-            return await self._synthesize_bulbul(text, language)
+            raw = await self._synthesize_bulbul(spoken_text, language)
+            return normalize_wav_audio(raw)
         except httpx.HTTPError as err:
             raise ProviderError(f"HTTP network error during TTS synthesis: {err}", provider_name="SarvamTTS") from err
         except Exception as err:
@@ -261,9 +571,9 @@ def create_livekit_tts(
     voice_id: Optional[str] = None,
     fallback_speaker: Optional[str] = None,
     target_language_code: str = "hi-IN",
-    pace: float = 0.92,
+    pace: float = DEFAULT_TTS_PACE,
 ) -> Any:
-    """Create the LiveKit TTS plugin, preferring the cloned reference voice when configured."""
+    """Create the LiveKit TTS plugin, preferring the configured soft Bulbul v3 voice."""
     from livekit.plugins import sarvam as lk_sarvam
 
     resolved_key = api_key or os.getenv("SARVAM_API_KEY", "")
@@ -274,10 +584,11 @@ def create_livekit_tts(
         model="bulbul:v3",
         speaker=resolved_speaker,
         pace=pace,
+        min_buffer_size=20,
         output_audio_codec="mp3",
     )
 
-    resolved_voice_id = (os.getenv("SARVAM_VOICE_ID", "").strip() if voice_id is None else voice_id.strip())
+    resolved_voice_id = _resolve_sarvam_voice_id(voice_id)
     if not resolved_voice_id:
         return fallback_tts
 

@@ -69,9 +69,9 @@ class ElderProfileBase(BaseModel):
     @field_validator('language_code')
     @classmethod
     def validate_lang(cls, v):
-        allowed = ["en-IN", "hi-IN", "bn-IN", "ta-IN", "te-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "pa-IN", "od-IN"]
+        allowed = ["en-IN", "hi-IN"]
         if v and v not in allowed:
-            raise ValueError(f"Language code {v} not in allowed list")
+            raise ValueError(f"Language code {v} not in allowed list (English en-IN or Hindi hi-IN only)")
         return v
         
     @field_validator('tts_speaker')
@@ -348,6 +348,7 @@ class ConverseAudioRequest(BaseModel):
 class ConverseResponse(BaseModel):
     reply_text: str
     audio_base64: Optional[str] = None
+    transcript: Optional[str] = None
     intent: Optional[str] = "talk"
     sos_action: Optional[Dict[str, Any]] = None
 

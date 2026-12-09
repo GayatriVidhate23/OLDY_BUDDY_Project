@@ -15,13 +15,11 @@ export default function RemindersScreen() {
   const [hasTakenUpNext, setHasTakenUpNext] = useState(false);
   const [speaking, setSpeaking] = useState(false);
 
-  const displayName = user?.full_name ? `${user.full_name.split(' ')[0]} ji` : 'Sharma ji';
-
   const handleSpeakReminders = () => {
     setSpeaking(true);
     Alert.alert(
       "Buddy Speaks",
-      `"Namaste, ${displayName}! It is time for your afternoon heart medicine. Please take one tablet of Atorvastatin 20mg with warm water."`,
+      `"Hello Ma'am! It is time for your afternoon heart medicine. Kripaya one tablet of Atorvastatin 20mg warm water ke saath le lijiye."`,
       [{ text: "OK", onPress: () => setSpeaking(false) }]
     );
   };
@@ -81,7 +79,7 @@ export default function RemindersScreen() {
         {/* Section Title */}
         <Text style={styles.pageTitle}>My Reminders</Text>
         <Text style={styles.pageSubtitle}>
-          Namaste, {displayName}! Here is your medicine schedule for today.
+          Hello Ma'am! Here is your medicine schedule for today.
         </Text>
 
         {/* Hero Card: UP NEXT */}
@@ -253,7 +251,7 @@ export default function RemindersScreen() {
             <Text style={styles.bellIcon}>🔔</Text>
           </View>
           <View style={styles.relaxTextCol}>
-            <Text style={styles.relaxTitle}>Relax, {displayName}</Text>
+            <Text style={styles.relaxTitle}>Relax, Ma'am</Text>
             <Text style={styles.relaxSub}>
               Buddy announces every pill out loud when it is time. You will never miss one!
             </Text>
