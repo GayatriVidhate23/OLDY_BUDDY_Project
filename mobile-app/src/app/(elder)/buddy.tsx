@@ -12,6 +12,7 @@ import {
 import { File, Paths } from 'expo-file-system';
 import { theme } from '../../theme';
 import { useAuth } from '../../store/auth';
+import { useTranslation } from '../../i18n';
 import { fetchApi } from '../../services/api';
 import { ElderHeader } from '../../components/ElderHeader';
 import { ElderBottomNav } from '../../components/ElderBottomNav';
@@ -32,11 +33,22 @@ export default function TalkToBuddyScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ prompt?: string }>();
   const { user } = useAuth();
+  const { lang } = useTranslation();
   const elderId = user?.id || 1;
   const elderGender = (user as any)?.gender || 'female';
   const isFemale = elderGender === 'female';
 
-  const initialGreeting = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise hain?";
+  const initialLangCode: 'hi-IN' | 'mr-IN' | 'en-IN' =
+    lang === 'mr' ? 'mr-IN' : lang === 'en' ? 'en-IN' : 'hi-IN';
+
+  const getGreetingForLang = (l: 'hi-IN' | 'mr-IN' | 'en-IN') =>
+    l === 'mr-IN'
+      ? 'नमस्कार, मी Oldy Buddy आहे. तुम्ही कशा आहात?'
+      : l === 'en-IN'
+      ? "Hello Ma'am, I am Oldy Buddy. How are you today?"
+      : "Hello Ma'am, main Oldy Buddy hoon. Aap kaise hain?";
+
+  const initialGreeting = getGreetingForLang(initialLangCode);
 
   const [buddyState, setBuddyState] = useState<BuddyState>('IDLE');
   const [question, setQuestion] = useState('Buddy, aaj aap kaise hain? (How are you?)');
@@ -44,7 +56,7 @@ export default function TalkToBuddyScreen() {
   const [lastAudioBase64, setLastAudioBase64] = useState<string | null>(null);
   const [isSpeakingAudio, setIsSpeakingAudio] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
-  const [language, setLanguage] = useState<'hi-IN' | 'en-IN'>('hi-IN');
+  const [language, setLanguage] = useState<'hi-IN' | 'mr-IN' | 'en-IN'>(initialLangCode);
   const [errorMsg, setErrorMsg] = useState('');
 
   // SOS Emergency Action State
@@ -70,7 +82,7 @@ export default function TalkToBuddyScreen() {
         const recognition = new SpeechRecognition();
         recognition.continuous = false;
         recognition.interimResults = false;
-        recognition.lang = language === 'hi-IN' ? 'hi-IN' : 'en-IN';
+        recognition.lang = language;
 
         recognition.onresult = (event: any) => {
           const transcript = event.results[0][0].transcript;
@@ -114,10 +126,9 @@ export default function TalkToBuddyScreen() {
       window.speechSynthesis.cancel();
     }
     setIsSpeakingAudio(false);
-    setBuddyState('LISTENING');
   };
 
-  const playHumanAudio = async (base64Audio: string, onDone?: () => void) => {
+  const playHumanAudio = async (base64Audio: string, fallbackText?: string, onDone?: () => void) => {
     try {
       await stopVoice();
       setIsSpeakingAudio(true);
@@ -159,7 +170,9 @@ export default function TalkToBuddyScreen() {
         });
 
         const player = createAudioPlayer({ uri: audioFile.uri });
-        player.playbackRate = 0.96;
+        try {
+          player.setPlaybackRate(0.96);
+        } catch {}
         currentSoundRef.current = player;
 
         const sub = player.addListener('playbackStatusUpdate', (status) => {
@@ -179,10 +192,14 @@ export default function TalkToBuddyScreen() {
         player.play();
       }
     } catch (err) {
-      console.log('Error playing audio', err);
+      console.log('Error playing audio, falling back to device speech:', err);
       setIsSpeakingAudio(false);
-      setBuddyState('IDLE');
-      if (onDone) onDone();
+      if (fallbackText) {
+        speakText(fallbackText, null, onDone);
+      } else {
+        setBuddyState('IDLE');
+        if (onDone) onDone();
+      }
     }
   };
 
@@ -191,7 +208,7 @@ export default function TalkToBuddyScreen() {
 
     // 1. Play natural Sarvam cloned voice audio on Web, Android, and iOS whenever available
     if (base64Audio) {
-      playHumanAudio(base64Audio, onFinished);
+      playHumanAudio(base64Audio, text, onFinished);
       return;
     }
 
@@ -201,7 +218,7 @@ export default function TalkToBuddyScreen() {
     try {
       Speech.stop();
       Speech.speak(text, {
-        language: language === 'hi-IN' ? 'hi-IN' : 'en-IN',
+        language: language,
         rate: 0.88,
         pitch: 1.0,
         onDone: () => {
@@ -221,7 +238,7 @@ export default function TalkToBuddyScreen() {
           const utterance = new SpeechSynthesisUtterance(text);
           utterance.rate = 0.90;
           utterance.pitch = 1.0;
-          utterance.lang = language === 'hi-IN' ? 'hi-IN' : 'en-IN';
+          utterance.lang = language;
 
           utterance.onstart = () => {
             setIsSpeakingAudio(true);
@@ -522,7 +539,7 @@ export default function TalkToBuddyScreen() {
       }
 
     } catch (e: any) {
-      setBuddyState('LISTENING');
+      setBuddyState('IDLE');
       if (isEmergMatch) {
         triggerDirectSOS(undefined, promptText);
       } else {
@@ -578,9 +595,18 @@ export default function TalkToBuddyScreen() {
 
           <TouchableOpacity 
             style={styles.langBtn} 
-            onPress={() => setLanguage(l => l === 'hi-IN' ? 'en-IN' : 'hi-IN')}
+            onPress={() => {
+              const nextLang = language === 'hi-IN' ? 'mr-IN' : language === 'mr-IN' ? 'en-IN' : 'hi-IN';
+              setLanguage(nextLang);
+              setLastAudioBase64(null);
+              if (reply === initialGreeting || reply === getGreetingForLang('hi-IN') || reply === getGreetingForLang('mr-IN') || reply === getGreetingForLang('en-IN')) {
+                setReply(getGreetingForLang(nextLang));
+              }
+            }}
           >
-            <Text style={styles.langBtnText}>{language === 'hi-IN' ? '🇮🇳 Hindi' : '🇮🇳 Eng'}</Text>
+            <Text style={styles.langBtnText}>
+              {language === 'hi-IN' ? '🇮🇳 Hindi' : language === 'mr-IN' ? '🇮🇳 मराठी' : '🇮🇳 Eng'}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -738,7 +764,7 @@ export default function TalkToBuddyScreen() {
             {buddyState === 'LISTENING' ? "Listening to you, Ma'am..." : "Tap Speak to talk to Oldy Buddy"}
           </Text>
           <Text style={styles.listeningStatusSub}>
-            Speak in Hindi, English or Hinglish naturally
+            Speak in Hindi, Marathi, English or Hinglish naturally
           </Text>
         </View>
 

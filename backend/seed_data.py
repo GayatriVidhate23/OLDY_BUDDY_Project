@@ -56,9 +56,12 @@ async def seed():
             }
         }
         if not profile:
-            profile = ElderProfile(user_id=elder.id, preferences=profile_data, emergency_contact="Anjali Sharma (Daughter) - +919876543210")
+            profile = ElderProfile(user_id=elder.id, name="Sunita Sharma", phone_e164="+919876543211", is_active=False, preferences=profile_data, emergency_contact="Anjali Sharma (Daughter) - +919876543210")
             db.add(profile)
         else:
+            profile.name = "Sunita Sharma"
+            profile.phone_e164 = "+919876543211"
+            profile.is_active = False
             profile.preferences = profile_data
             profile.emergency_contact = "Anjali Sharma (Daughter) - +919876543210"
 
@@ -76,12 +79,14 @@ async def seed():
             await db.commit()
             await db.refresh(caregiver)
 
-        # Relationship
-        res_r = await db.execute(select(UserRelationship).where(UserRelationship.elder_id == elder.id, UserRelationship.caregiver_id == caregiver.id))
-        if not res_r.scalar_one_or_none():
-            rel = UserRelationship(elder_id=elder.id, caregiver_id=caregiver.id, type=RelationshipType.CAREGIVER)
-            db.add(rel)
-            await db.commit()
+        # Do not pre-link caregiver & elder: pairing must happen via 6-digit pairing code
+        await db.execute(
+            UserRelationship.__table__.delete().where(
+                UserRelationship.elder_id == elder.id,
+                UserRelationship.caregiver_id == caregiver.id,
+            )
+        )
+        await db.commit()
 
         # Add Activities for Timeline and Daily Work Trends
         now = datetime.datetime.now(datetime.timezone.utc)

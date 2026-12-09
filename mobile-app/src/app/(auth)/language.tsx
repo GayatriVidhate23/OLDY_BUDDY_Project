@@ -1,76 +1,45 @@
 import { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
-import { theme } from '../../theme';
+import * as Speech from 'expo-speech';
 import { useTranslation } from '../../i18n';
 
-import { useAuth } from '../../store/auth';
-import { fetchApi } from '../../services/api';
-
-type SupportedLang = 'hi' | 'en';
+type SupportedLang = 'hi' | 'mr' | 'en';
 
 export default function LanguageScreen() {
   const { setLang } = useTranslation();
-  const { signIn } = useAuth();
   const router = useRouter();
   const [selectedLang, setSelectedLang] = useState<SupportedLang>('hi');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
 
   const handleContinue = async () => {
-    try {
-      setIsLoading(true);
-      await setLang(selectedLang);
-      
-      // Auto-authenticate elder session with backend
-      const formData = new URLSearchParams();
-      formData.append('username', 'sunita@oldybuddy.com');
-      formData.append('password', 'elder');
-      const data = await fetchApi('/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: formData.toString(),
-      });
-      if (data?.access_token) {
-        await signIn(data.access_token, data.refresh_token);
-      }
-    } catch (e) {
-      console.log('Elder auto-login fallback:', e);
-    } finally {
-      setIsLoading(false);
-      router.replace('/(elder)/home');
-    }
-  };
-
-  const handleVoiceSignIn = async () => {
-    try {
-      setIsLoading(true);
-      await setLang(selectedLang);
-      
-      const formData = new URLSearchParams();
-      formData.append('username', 'sunita@oldybuddy.com');
-      formData.append('password', 'elder');
-      const data = await fetchApi('/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: formData.toString(),
-      });
-      if (data?.access_token) {
-        await signIn(data.access_token, data.refresh_token);
-      }
-    } catch (e) {
-      console.log('Voice auto-login fallback:', e);
-    } finally {
-      setIsLoading(false);
-      router.replace('/(elder)/buddy');
-    }
+    await setLang(selectedLang);
+    // Require pairing code login so Elder and Caregiver only sync via 6-digit pairing code
+    router.replace('/(auth)/login?tab=ELDER_CODE');
   };
 
   const handlePlayWelcomeAudio = () => {
-    setIsPlayingAudio(true);
-    setTimeout(() => {
+    try {
+      Speech.stop();
+    } catch {}
+    if (isPlayingAudio) {
       setIsPlayingAudio(false);
-    }, 2500);
+      return;
+    }
+    const sampleText =
+      selectedLang === 'mr'
+        ? 'नमस्कार! कृपया तुमची भाषा निवडा आणि पुढे जा.'
+        : selectedLang === 'en'
+        ? 'Welcome! Please choose your language and tap continue.'
+        : 'नमस्ते! कृपया अपनी भाषा चुनें और आगे बढ़ें।';
+    const speechLang = selectedLang === 'mr' ? 'mr-IN' : selectedLang === 'en' ? 'en-IN' : 'hi-IN';
+    setIsPlayingAudio(true);
+    Speech.speak(sampleText, {
+      language: speechLang,
+      rate: 0.9,
+      onDone: () => setIsPlayingAudio(false),
+      onError: () => setIsPlayingAudio(false),
+    });
   };
 
   return (
@@ -112,13 +81,13 @@ export default function LanguageScreen() {
       {/* Main Heading */}
       <View style={styles.headingSection}>
         <Text style={styles.mainTitle}>Choose Language</Text>
-        <Text style={styles.regionalTitle}>भाषा चुनें / English or Hindi</Text>
+        <Text style={styles.regionalTitle}>भाषा चुनें / भाषा निवडा / English</Text>
         <Text style={styles.helperText}>
-          Buddy will talk and listen in Hindi or English only.
+          Buddy will talk and listen in Hindi, Marathi, or English.
         </Text>
       </View>
 
-      {/* Language Options List (Hindi & English only) */}
+      {/* Language Options List */}
       <View style={styles.languageList}>
         {/* Hindi */}
         <TouchableOpacity
@@ -155,6 +124,46 @@ export default function LanguageScreen() {
             selectedLang === 'hi' ? styles.radioSelected : styles.radioUnselected
           ]}>
             {selectedLang === 'hi' ? (
+              <Text style={styles.checkIcon}>✓</Text>
+            ) : null}
+          </View>
+        </TouchableOpacity>
+
+        {/* Marathi */}
+        <TouchableOpacity
+          style={[
+            styles.langCard,
+            selectedLang === 'mr' ? styles.langCardSelected : styles.langCardUnselected
+          ]}
+          onPress={() => setSelectedLang('mr')}
+          activeOpacity={0.85}
+        >
+          <View style={[
+            styles.badgeCircle, 
+            selectedLang === 'mr' ? styles.badgeSelected : styles.badgeUnselected
+          ]}>
+            <Text style={[
+              styles.badgeText, 
+              selectedLang === 'mr' && styles.badgeTextSelected
+            ]}>म</Text>
+          </View>
+
+          <View style={styles.langTextCol}>
+            <Text style={[
+              styles.langName, 
+              selectedLang === 'mr' && styles.textWhite
+            ]}>मराठी</Text>
+            <Text style={[
+              styles.langGreeting, 
+              selectedLang === 'mr' ? styles.textWhiteMuted : styles.textDarkMuted
+            ]}>नमस्कार! मी बडी आहे.</Text>
+          </View>
+
+          <View style={[
+            styles.radioCircle,
+            selectedLang === 'mr' ? styles.radioSelected : styles.radioUnselected
+          ]}>
+            {selectedLang === 'mr' ? (
               <Text style={styles.checkIcon}>✓</Text>
             ) : null}
           </View>
@@ -208,21 +217,6 @@ export default function LanguageScreen() {
           <Text style={styles.boldText}>No password to remember.</Text> We send a simple one-touch voice code or SMS to your family.
         </Text>
       </View>
-
-      {/* Voice Sign-in Orange CTA */}
-      <TouchableOpacity 
-        style={styles.voiceButton}
-        onPress={handleVoiceSignIn}
-        activeOpacity={0.85}
-      >
-        <Text style={styles.micIcon}>🎙️</Text>
-        <View style={styles.voiceTextCol}>
-          <Text style={styles.voiceBtnTitle}>Sign in with Voice</Text>
-          <Text style={styles.voiceBtnSub}>
-            बस कहें "हैलो बड्डी" / Just say "Hello Buddy"
-          </Text>
-        </View>
-      </TouchableOpacity>
 
       {/* Primary Continue Button */}
       <TouchableOpacity 

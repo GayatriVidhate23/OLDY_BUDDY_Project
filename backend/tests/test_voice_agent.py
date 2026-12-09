@@ -63,7 +63,7 @@ async def test_converse_greeting_no_personal_name_and_no_repeat(db, monkeypatch)
 
     # 1. Session start -> exact greeting without personal name
     r1 = await converse_companion(
-        ConverseRequest(session_id=session_id, text="start", elder_id=101, elder_name="Sunita ji"),
+        ConverseRequest(session_id=session_id, text="start", elder_id=101, elder_name="Sunita ji", language="hi-IN"),
         db=db,
     )
     assert r1.reply_text == "Hello Ma'am, main Oldy Buddy hoon. Aap kaise hain?"
@@ -118,7 +118,8 @@ def test_sanitize_reply_no_personal_name():
     out = _sanitize_reply_no_personal_name("Hello Sunita ji, aap kaise hain?", honorific="Ma'am")
     assert "Sunita" not in out
     assert "Hello Ma'am" in out
-    assert _normalize_companion_language("mr-IN") == "hi-IN"
+    assert _normalize_companion_language("mr-IN") == "mr-IN"
+    assert _normalize_companion_language("hi-IN") == "hi-IN"
     assert _normalize_companion_language("en-IN") == "en-IN"
 
 
@@ -196,9 +197,10 @@ def test_indian_hinglish_and_only_english_hindi_language_options():
     assert "Indian English" in en_prompt
 
     assert ElderProfileBase(language_code="hi-IN").language_code == "hi-IN"
+    assert ElderProfileBase(language_code="mr-IN").language_code == "mr-IN"
     assert ElderProfileBase(language_code="en-IN").language_code == "en-IN"
     with pytest.raises(ValueError):
-        ElderProfileBase(language_code="mr-IN")
+        ElderProfileBase(language_code="fr-FR")
 
 
 @pytest.mark.asyncio

@@ -69,9 +69,9 @@ class ElderProfileBase(BaseModel):
     @field_validator('language_code')
     @classmethod
     def validate_lang(cls, v):
-        allowed = ["en-IN", "hi-IN"]
+        allowed = ["en-IN", "hi-IN", "mr-IN"]
         if v and v not in allowed:
-            raise ValueError(f"Language code {v} not in allowed list (English en-IN or Hindi hi-IN only)")
+            raise ValueError(f"Language code {v} not in allowed list (English en-IN, Hindi hi-IN, or Marathi mr-IN)")
         return v
         
     @field_validator('tts_speaker')

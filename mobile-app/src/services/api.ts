@@ -80,7 +80,7 @@ export const getApiUrl = (): string => {
   }
 
   // 6. Fallback LAN IP for physical device
-  return 'http://192.168.1.45:8000';
+  return 'http://192.168.1.70:8000';
 };
 
 

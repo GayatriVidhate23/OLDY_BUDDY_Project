@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { 
   View, Text, StyleSheet, ScrollView, ActivityIndicator, 
-  TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Alert as RNAlert, Linking 
+  TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, Alert as RNAlert, Linking, Modal
 } from 'react-native';
 import { useRouter } from 'expo-router';
 
@@ -68,6 +68,12 @@ export default function CaregiverHomeScreen() {
   // Nudge / Reminder loading per activity
   const [nudgingActId, setNudgingActId] = useState<number | null>(null);
   const [nudgeNotice, setNudgeNotice] = useState<string | null>(null);
+
+  // Add Elder & Pair modal state
+  const [addElderModalVisible, setAddElderModalVisible] = useState(false);
+  const [newElderName, setNewElderName] = useState('Sunita Sharma');
+  const [newElderPhone, setNewElderPhone] = useState('+919876543211');
+  const [addingElder, setAddingElder] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -228,6 +234,36 @@ export default function CaregiverHomeScreen() {
     }
   };
 
+  const handleAddElderAndPair = async () => {
+    const cleanName = newElderName.trim();
+    const cleanPhone = newElderPhone.trim();
+    if (!cleanName) {
+      RNAlert.alert('Name Required', 'Please enter the elder name.');
+      return;
+    }
+    setAddingElder(true);
+    try {
+      const created = await fetchApi('/v1/elders', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: cleanName,
+          phone_e164: cleanPhone || undefined,
+          language_code: 'hi-IN',
+          is_active: false,
+        }),
+      });
+      setAddElderModalVisible(false);
+      await loadDashboard(false);
+      if (created?.user_id) {
+        router.push(`/(caregiver)/pairing?elderId=${created.user_id}`);
+      }
+    } catch (e: any) {
+      RNAlert.alert('Could not add elder', e.message || 'Please check details and try again.');
+    } finally {
+      setAddingElder(false);
+    }
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
 
@@ -236,9 +272,14 @@ export default function CaregiverHomeScreen() {
           <Text style={styles.title}>Caregiver Dashboard</Text>
           <Text style={styles.welcomeSub}>Welcome back, {user?.full_name || 'Caregiver'}</Text>
         </View>
-        <TouchableOpacity onPress={signOut} style={styles.signOutButton}>
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TouchableOpacity onPress={() => setAddElderModalVisible(true)} style={styles.addElderHeaderBtn}>
+            <Text style={styles.addElderHeaderBtnText}>+ Pair Elder</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={signOut} style={styles.signOutButton}>
+            <Text style={styles.signOutText}>Sign Out</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {errorMsg ? <Text style={styles.error}>{errorMsg}</Text> : null}
@@ -293,7 +334,18 @@ export default function CaregiverHomeScreen() {
       {loading ? (
         <ActivityIndicator size="large" color={theme.colors.primary} style={{ marginTop: 40 }} />
       ) : elders.length === 0 ? (
-        <Text style={styles.emptyText}>You are not connected to any elders yet.</Text>
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyText}>No elder paired yet.</Text>
+          <Text style={styles.emptySubText}>
+            Add your elder and generate a 6-digit pairing code. They will enter the code on their phone to sync.
+          </Text>
+          <TouchableOpacity
+            style={styles.emptyPairBtn}
+            onPress={() => setAddElderModalVisible(true)}
+          >
+            <Text style={styles.emptyPairBtnText}>+ Add Elder & Get Pairing Code</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         elders.map((elder) => {
           const data = dashboardData[elder.id];
@@ -320,7 +372,9 @@ export default function CaregiverHomeScreen() {
               <View style={styles.cardHeader}>
                 <View>
                   <Text style={styles.cardTitle}>{elder.full_name}</Text>
-                  <Text style={styles.elderSubtitle}>Elder ID #{elder.id} • Monitored Living</Text>
+                  <Text style={styles.elderSubtitle}>
+                    Elder ID #{elder.id} • {data?.profile?.is_active === false ? 'Waiting for Pairing Code' : 'Synced & Monitored'}
+                  </Text>
                 </View>
                 <TouchableOpacity 
                   style={styles.pairingButton}
@@ -329,6 +383,14 @@ export default function CaregiverHomeScreen() {
                   <Text style={styles.pairingText}>Pairing Code</Text>
                 </TouchableOpacity>
               </View>
+
+              {data?.profile?.is_active === false && (
+                <View style={styles.pendingPairingBanner}>
+                  <Text style={styles.pendingPairingText}>
+                    ⏳ Not synced yet — tap "Pairing Code" and enter the 6-digit code on the Elder device.
+                  </Text>
+                </View>
+              )}
 
               {/* High-priority Emergency Call button if Elder is in SOS */}
               {isSOS && (
@@ -535,7 +597,53 @@ export default function CaregiverHomeScreen() {
                       <Text style={styles.quickChipText}>{suggestion}</Text>
                     </TouchableOpacity>
                   ))}
-                </ScrollView>
+                  {/* Add Elder & Pair Modal */}
+      <Modal visible={addElderModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Add & Pair Elder</Text>
+            <Text style={styles.modalSub}>
+              Enter your elder's details to generate a 6-digit pairing code for their device.
+            </Text>
+            <Text style={styles.modalLabel}>Elder Name</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={newElderName}
+              onChangeText={setNewElderName}
+              placeholder="e.g. Sunita Sharma"
+            />
+            <Text style={styles.modalLabel}>Phone Number</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={newElderPhone}
+              onChangeText={setNewElderPhone}
+              placeholder="+919876543211"
+              keyboardType="phone-pad"
+            />
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalBtnCancel]}
+                onPress={() => setAddElderModalVisible(false)}
+                disabled={addingElder}
+              >
+                <Text style={styles.modalBtnCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalBtnConfirm]}
+                onPress={handleAddElderAndPair}
+                disabled={addingElder}
+              >
+                {addingElder ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={styles.modalBtnConfirmText}>Generate Code</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </ScrollView>
 
                 {/* Dashboard Inline Message Input */}
                 <View style={styles.inputRow}>
@@ -583,6 +691,52 @@ export default function CaregiverHomeScreen() {
           );
         })
       )}
+      {/* Add Elder & Pair Modal */}
+      <Modal visible={addElderModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Add & Pair Elder</Text>
+            <Text style={styles.modalSub}>
+              Enter your elder's details to generate a 6-digit pairing code for their device.
+            </Text>
+            <Text style={styles.modalLabel}>Elder Name</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={newElderName}
+              onChangeText={setNewElderName}
+              placeholder="e.g. Sunita Sharma"
+            />
+            <Text style={styles.modalLabel}>Phone Number</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={newElderPhone}
+              onChangeText={setNewElderPhone}
+              placeholder="+919876543211"
+              keyboardType="phone-pad"
+            />
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalBtnCancel]}
+                onPress={() => setAddElderModalVisible(false)}
+                disabled={addingElder}
+              >
+                <Text style={styles.modalBtnCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalBtnConfirm]}
+                onPress={handleAddElderAndPair}
+                disabled={addingElder}
+              >
+                {addingElder ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={styles.modalBtnConfirmText}>Generate Code</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -611,6 +765,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: theme.colors.textSecondary,
     marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addElderHeaderBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: theme.colors.primary,
+    borderRadius: theme.roundness,
+  },
+  addElderHeaderBtnText: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+    fontSize: 12,
   },
   signOutButton: {
     paddingVertical: 6,
@@ -1091,11 +1261,115 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     paddingVertical: 4,
   },
+  emptyCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.roundness,
+    padding: theme.spacing.xl,
+    marginTop: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
   emptyText: {
     textAlign: 'center',
+    color: theme.colors.text,
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 8,
+  },
+  emptySubText: {
+    textAlign: 'center',
     color: theme.colors.textSecondary,
-    fontSize: 16,
-    marginTop: 40,
+    fontSize: 14,
+    marginBottom: 18,
+    lineHeight: 20,
+  },
+  emptyPairBtn: {
+    backgroundColor: theme.colors.primary,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: theme.roundness,
+  },
+  emptyPairBtnText: {
+    color: '#ffffff',
+    fontWeight: 'bold',
+    fontSize: 15,
+  },
+  pendingPairingBanner: {
+    backgroundColor: '#fef3c7',
+    borderColor: '#f59e0b',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 12,
+  },
+  pendingPairingText: {
+    color: '#92400e',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 20,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: theme.colors.text,
+    marginBottom: 6,
+  },
+  modalSub: {
+    fontSize: 13,
+    color: theme.colors.textSecondary,
+    marginBottom: 14,
+  },
+  modalLabel: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: theme.colors.textSecondary,
+    marginBottom: 4,
+    textTransform: 'uppercase',
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: 10,
+    padding: 10,
+    fontSize: 15,
+    marginBottom: 12,
+    backgroundColor: '#f8fafc',
+  },
+  modalBtnRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 4,
+  },
+  modalBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+  },
+  modalBtnCancel: {
+    backgroundColor: '#f1f5f9',
+  },
+  modalBtnCancelText: {
+    color: theme.colors.textSecondary,
+    fontWeight: '600',
+  },
+  modalBtnConfirm: {
+    backgroundColor: theme.colors.primary,
+  },
+  modalBtnConfirmText: {
+    color: '#ffffff',
+    fontWeight: 'bold',
   },
   error: {
     color: theme.colors.error,

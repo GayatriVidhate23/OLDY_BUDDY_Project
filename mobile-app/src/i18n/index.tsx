@@ -1,7 +1,7 @@
 import { useState, createContext, useContext, useEffect } from 'react';
 import { storage } from '../services/storage';
 
-type LanguageCode = 'en' | 'hi';
+type LanguageCode = 'en' | 'hi' | 'mr';
 
 const translations = {
   en: {
@@ -28,6 +28,18 @@ const translations = {
     isMomOkay: 'क्या माँ ठीक हैं?',
     notSupported: 'इस ऐप में समर्थित नहीं है',
   },
+  mr: {
+    hello: 'नमस्कार',
+    talkToBuddy: 'बडीशी बोला',
+    myReminders: 'माझी स्मरणपत्रे',
+    callFamily: 'कुटुंबाला कॉल करा',
+    iNeedHelp: 'मला मदत हवी आहे',
+    login: 'लॉग इन करा',
+    signOut: 'साइन आउट',
+    elderGreeting: 'नमस्कार, मी तुमचा बडी आहे',
+    isMomOkay: 'आई ठीक आहेत का?',
+    notSupported: 'या ॲपमध्ये समर्थित नाही',
+  },
 };
 
 type Translations = typeof translations.en;
@@ -46,7 +58,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     storage.getItem('language_pref').then((val) => {
-      if (val === 'en' || val === 'hi') {
+      if (val === 'en' || val === 'hi' || val === 'mr') {
         setLangState(val);
       } else if (val) {
         setLangState('hi');

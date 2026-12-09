@@ -41,7 +41,8 @@
         }
       ],
       "expo-secure-store",
-      "expo-audio"
+      "expo-audio",
+      "./plugins/withCleartextTraffic"
     ],
     "experiments": {
       "typedRoutes": true

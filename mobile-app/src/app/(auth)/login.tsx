@@ -3,18 +3,34 @@ import { View, Text, TextInput, StyleSheet, ActivityIndicator, TouchableOpacity,
 import { theme } from '../../theme';
 import { useAuth } from '../../store/auth';
 import { fetchApi, getApiUrl, setCustomApiUrl } from '../../services/api';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 
 export default function LoginScreen() {
   const { signIn } = useAuth();
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string }>();
 
-  const [activeTab, setActiveTab] = useState<'CAREGIVER' | 'ELDER_CODE'>('CAREGIVER');
+  const [activeTab, setActiveTab] = useState<'CAREGIVER' | 'ELDER_CODE'>(
+    params?.tab === 'ELDER_CODE' ? 'ELDER_CODE' : 'CAREGIVER'
+  );
   const [pairingCode, setPairingCode] = useState('');
   const [email, setEmail] = useState('anjali@example.com');
   const [password, setPassword] = useState('pass');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Google Sign-In modal state
+  const [googleModalVisible, setGoogleModalVisible] = useState(false);
+  const [googleEmailInput, setGoogleEmailInput] = useState('anjali@example.com');
+  const [googleNameInput, setGoogleNameInput] = useState('Anjali Sharma');
+
+  useEffect(() => {
+    if (params?.tab === 'ELDER_CODE') {
+      setActiveTab('ELDER_CODE');
+    } else if (params?.tab === 'CAREGIVER') {
+      setActiveTab('CAREGIVER');
+    }
+  }, [params?.tab]);
 
   // Server settings modal state
   const [serverModalVisible, setServerModalVisible] = useState(false);
@@ -98,6 +114,32 @@ export default function LoginScreen() {
     }
   };
 
+  const handleGoogleSignInSubmit = async () => {
+    setErrorMsg('');
+    const cleanEmail = googleEmailInput.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      Alert.alert('Invalid Email', 'Please enter a valid Google email address.');
+      return;
+    }
+    setGoogleModalVisible(false);
+    setLoading(true);
+    try {
+      const data = await fetchApi('/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: cleanEmail,
+          full_name: googleNameInput.trim() || undefined,
+        }),
+      });
+      await signIn(data.access_token, data.refresh_token);
+      router.replace('/(caregiver)/home');
+    } catch (e: any) {
+      setErrorMsg(e.message || 'Google Sign-In failed. Check server connection.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
       {/* Top Brand Banner */}
@@ -175,6 +217,21 @@ export default function LoginScreen() {
                 <Text style={styles.primaryBtnText}>Sign In as Caregiver</Text>
               </TouchableOpacity>
 
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>OR</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              <TouchableOpacity
+                style={styles.googleBtn}
+                onPress={() => setGoogleModalVisible(true)}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.googleG}>G</Text>
+                <Text style={styles.googleBtnText}>Sign in with Google</Text>
+              </TouchableOpacity>
+
               <TouchableOpacity 
                 style={styles.demoFillBtn}
                 onPress={() => { setEmail('anjali@example.com'); setPassword('pass'); }}
@@ -193,7 +250,7 @@ export default function LoginScreen() {
           <Text style={styles.helperText}>Generated from your family member's caregiver app</Text>
           <TextInput
             style={styles.codeInput}
-            placeholder="123456"
+            placeholder="000000"
             value={pairingCode}
             onChangeText={setPairingCode}
             keyboardType="number-pad"
@@ -257,6 +314,43 @@ export default function LoginScreen() {
                 <Text style={styles.modalBtnText}>Reset</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.modalBtn, styles.modalBtnCancel]} onPress={() => setServerModalVisible(false)}>
+                <Text style={styles.modalBtnCancelText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal for Google Sign-In */}
+      <Modal visible={googleModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Sign in with Google</Text>
+            <Text style={styles.modalSubtitle}>
+              Continue to Oldy Buddy Caregiver Portal using your Google account.
+            </Text>
+            <Text style={styles.fieldLabel}>Google Email</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={googleEmailInput}
+              onChangeText={setGoogleEmailInput}
+              placeholder="name@gmail.com"
+              autoCapitalize="none"
+              keyboardType="email-address"
+              autoCorrect={false}
+            />
+            <Text style={styles.fieldLabel}>Full Name (Optional)</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={googleNameInput}
+              onChangeText={setGoogleNameInput}
+              placeholder="Your Name"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={[styles.modalBtn, styles.modalBtnSave]} onPress={handleGoogleSignInSubmit}>
+                <Text style={styles.modalBtnText}>Continue</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.modalBtn, styles.modalBtnCancel]} onPress={() => setGoogleModalVisible(false)}>
                 <Text style={styles.modalBtnCancelText}>Cancel</Text>
               </TouchableOpacity>
             </View>
@@ -416,6 +510,43 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '700',
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 14,
+    gap: 10,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E2E8F0',
+  },
+  dividerText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  googleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    paddingVertical: 13,
+    borderRadius: 14,
+    gap: 10,
+  },
+  googleG: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#4285F4',
+  },
+  googleBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1E293B',
   },
   demoFillBtn: {
     paddingVertical: 12,

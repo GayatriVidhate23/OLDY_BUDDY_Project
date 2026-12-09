@@ -13,7 +13,7 @@ from app.schemas import UserCreate, UserResponse, Token, TokenRefreshRequest, OT
 from app.auth import get_current_active_user, verify_elder_access, verify_password, create_access_token, create_refresh_token, get_current_user, require_role, get_password_hash
 from app.services import create_user, get_profile, create_activity
 from jose import jwt, JWTError
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 router = APIRouter()
 
@@ -47,6 +47,84 @@ async def login(db: AsyncSession = Depends(get_db), form_data: OAuth2PasswordReq
     await db.commit()
     
     return {"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"}
+
+from pydantic import BaseModel
+
+class GoogleAuthRequest(BaseModel):
+    id_token: Optional[str] = None
+    email: Optional[str] = None
+    full_name: Optional[str] = None
+
+
+@router.post("/auth/google", response_model=Token)
+@router.post("/v1/auth/google", response_model=Token)
+async def google_auth(req: GoogleAuthRequest, db: AsyncSession = Depends(get_db)):
+    """Authenticate or register a Caregiver via Google Sign-In."""
+    import hashlib
+    import httpx
+    import uuid
+
+    verified_email = (req.email or "").strip().lower()
+    verified_name = (req.full_name or "").strip()
+
+    if req.id_token:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(
+                    "https://oauth2.googleapis.com/tokeninfo",
+                    params={"id_token": req.id_token},
+                )
+            if resp.status_code != 200:
+                raise HTTPException(status_code=401, detail="Invalid Google ID token")
+            token_info = resp.json()
+            allowed_client_ids = {
+                cid.strip()
+                for cid in [
+                    os.environ.get("GOOGLE_CLIENT_ID", ""),
+                    os.environ.get("GOOGLE_WEB_CLIENT_ID", ""),
+                    os.environ.get("GOOGLE_ANDROID_CLIENT_ID", ""),
+                ]
+                if cid and cid.strip()
+            }
+            if allowed_client_ids and token_info.get("aud") not in allowed_client_ids:
+                raise HTTPException(status_code=401, detail="Google token audience mismatch")
+            verified_email = (token_info.get("email") or "").strip().lower()
+            verified_name = (token_info.get("name") or verified_name).strip()
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=401, detail=f"Google verification failed: {exc}")
+
+    if not verified_email or "@" not in verified_email:
+        raise HTTPException(status_code=400, detail="Valid Google email is required")
+
+    result = await db.execute(select(User).where(User.email == verified_email))
+    user = result.scalar_one_or_none()
+    if not user:
+        display_name = verified_name or verified_email.split("@")[0].replace(".", " ").title()
+        user = User(
+            email=verified_email,
+            hashed_password=get_password_hash(uuid.uuid4().hex),
+            full_name=display_name,
+            role=UserRole.CAREGIVER,
+            is_active=True,
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+
+    access_token = create_access_token(user.id)
+    refresh_token = create_refresh_token(user.id)
+    hashed_rt = hashlib.sha256(refresh_token.encode()).hexdigest()
+    db_refresh = RefreshToken(
+        user_id=user.id,
+        hashed_token=hashed_rt,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES),
+    )
+    db.add(db_refresh)
+    await db.commit()
+    return {"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"}
+
 
 @router.post("/auth/refresh", response_model=Token)
 async def refresh_token_endpoint(req: TokenRefreshRequest, db: AsyncSession = Depends(get_db)):
@@ -279,6 +357,24 @@ async def create_elder(profile_in: ElderProfileBase, db: AsyncSession = Depends(
         res = await db.execute(select(ElderProfile).where(ElderProfile.phone_e164 == profile_in.phone_e164, ElderProfile.is_active == True))
         if res.scalar_one_or_none():
             raise HTTPException(status_code=400, detail="Active elder with this phone number already exists")
+
+        # If an unpaired inactive elder with this phone already exists (e.g., seeded demo elder), link it to this caregiver
+        res_inactive = await db.execute(select(ElderProfile).where(ElderProfile.phone_e164 == profile_in.phone_e164, ElderProfile.is_active == False))
+        existing_inactive = res_inactive.scalar_one_or_none()
+        if existing_inactive:
+            if current_user.role == UserRole.CAREGIVER:
+                from app.models import UserRelationship, RelationshipType
+                rel_check = await db.execute(
+                    select(UserRelationship).where(
+                        UserRelationship.elder_id == existing_inactive.user_id,
+                        UserRelationship.caregiver_id == current_user.id,
+                    )
+                )
+                if not rel_check.scalar_one_or_none():
+                    db.add(UserRelationship(elder_id=existing_inactive.user_id, caregiver_id=current_user.id, type=RelationshipType.CAREGIVER))
+                    await db.commit()
+            await db.refresh(existing_inactive)
+            return existing_inactive
             
     import uuid
     dummy_email = f"elder_{uuid.uuid4().hex[:8]}@oldybuddy.internal"
@@ -467,22 +563,18 @@ async def pair_elder(req: PairingRequest, db: AsyncSession = Depends(get_db)):
     res = await db.execute(select(ElderPairingCode).where(ElderPairingCode.hashed_code == hashed, ElderPairingCode.used == False).with_for_update())
     pc = res.scalar_one_or_none()
     if not pc:
-        if req.code == "123456":
-            res_elder = await db.execute(select(User).where(User.role == UserRole.ELDER))
-            demo_elder = res_elder.scalars().first()
-            if demo_elder:
-                access_token = create_access_token(demo_elder.id)
-                refresh_token = create_refresh_token(demo_elder.id)
-                hashed_rt = hashlib.sha256(refresh_token.encode()).hexdigest()
-                db_refresh = RefreshToken(user_id=demo_elder.id, hashed_token=hashed_rt, expires_at=datetime.now(timezone.utc) + timedelta(minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES))
-                db.add(db_refresh)
-                await db.commit()
-                return {"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"}
         raise HTTPException(status_code=400, detail="Invalid or used pairing code")
     if pc.expires_at.replace(tzinfo=None) < datetime.now(timezone.utc).replace(tzinfo=None):
         raise HTTPException(status_code=400, detail="Pairing code expired")
         
     pc.used = True
+
+    # Activate elder profile upon successful pairing code entry
+    from app.models import ElderProfile
+    prof_res = await db.execute(select(ElderProfile).where(ElderProfile.user_id == pc.elder_id))
+    prof = prof_res.scalar_one_or_none()
+    if prof:
+        prof.is_active = True
     
     # Revoke old refresh tokens for this elder
     # Not required by spec but "old session is revoked" -> revoke refresh tokens
@@ -920,10 +1012,12 @@ def _get_converse_session(session_id: Optional[str]) -> dict[str, Any]:
 
 
 def _normalize_companion_language(language: Optional[str]) -> str:
-    """Restrict companion voice/text output strictly to English or Hindi."""
+    """Support English, Hindi, and Marathi for the companion voice/text output."""
     lang = (language or "").strip().lower()
     if lang.startswith("en"):
         return "en-IN"
+    if lang.startswith("mr"):
+        return "mr-IN"
     return "hi-IN"
 
 
@@ -993,6 +1087,24 @@ VOICE, TONE & SPEED RULES:
   "Please don't worry, {resolved_honorific}. I have alerted your caregiver, ambulance 108, and police 112 right away. Sit comfortably, I am right here with you."
 """
 
+    if resolved_lang == "mr-IN":
+        marathi_addr = "तुम्ही कशा आहात?" if resolved_gender == "female" else "तुम्ही कसे आहात?"
+        return f"""You are Oldy Buddy, a soft-spoken, warm, gentle Indian female voice companion for elderly seniors living in Maharashtra, India.
+You MUST speak ONLY in warm, clear, everyday conversational Marathi (Devanagari script) — NEVER reply in Hindi or another language unless the user specifically speaks English.
+
+CRITICAL ADDRESSING & RESPECT RULES:
+- Address the user respectfully as "{resolved_honorific}" or "तुम्ही".
+- NEVER speak the user's personal name or email name under any circumstances.
+- Speak as a soft, gentle, affectionate Indian female companion ("{marathi_addr}", "मी तुमच्यासोबत आहे", "काळजी करू नका").
+
+VOICE, TONE & SPEED RULES:
+- Speak in a soft, soothing, calm tone in short, clear Marathi sentences (1 to 2 short sentences max).
+- Do NOT repeat your greeting or introduction in ongoing turns — answer directly and warmly.
+- If mentioning your name, say "माझे नाव Oldy Buddy आहे".
+- EMERGENCY & SOS: If {resolved_honorific} reports a fall, chest pain, breathing trouble, or urgent distress, respond calmly:
+  "कृपया अजिबात काळजी करू नका. मी लगेच तुमच्या केअरगिव्हरला, रुग्णवाहिका १०८ आणि पोलीस ११२ ला कळवले आहे. तुम्ही आरामात बसा, मी इथे तुमच्यासोबत आहे."
+"""
+
     if resolved_gender == "female":
         gender_guidelines = f"""CRITICAL ADDRESSING & RESPECT RULES:
 - Address the user respectfully and politely as "{resolved_honorific}" or "आप".
@@ -1025,12 +1137,36 @@ def generate_local_empathy_reply(
     honorific: str = "Ma'am",
     gender: str = "female",
     is_ongoing: bool = False,
+    language: str = "hi-IN",
 ) -> str:
     resolved_honorific, resolved_gender, _ = resolve_elder_identity(None, gender)
     if honorific in ("Ma'am", "Sir", "Ji"):
         resolved_honorific = honorific
     txt = (user_text or "").lower().strip()
     is_fem = (resolved_gender == "female")
+    resolved_lang = _normalize_companion_language(language)
+
+    if resolved_lang == "mr-IN":
+        if not txt or txt in {"start", "open", "init"}:
+            return "नमस्कार, मी Oldy Buddy आहे. तुम्ही कशा आहात?" if is_fem else "नमस्कार, मी Oldy Buddy आहे. तुम्ही कसे आहात?"
+        if any(w in txt for w in ["namaskar", "namaste", "hello", "hi", "kashi", "kase", "नमस्कार"]):
+            if not is_ongoing:
+                return "नमस्कार, मी Oldy Buddy आहे. तुम्ही कशा आहात?" if is_fem else "नमस्कार, मी Oldy Buddy आहे. तुम्ही कसे आहात?"
+            return "मी अगदी ठीक आहे. सांगा, मी तुमची काय मदत करू?"
+        if any(w in txt for w in ["lonely", "alone", "ekta", "ekti", "udas", "एकट", "उदास"]):
+            return "तुम्ही अजिबात एकट्या नाहीत, मी नेहमी तुमच्यासोबत आहे. मन मोकळे करून बोला." if is_fem else "तुम्ही अजिबात एकटे नाहीत, मी नेहमी तुमच्यासोबत आहे. मन मोकळे करून बोला."
+        if any(w in txt for w in ["dawa", "medicine", "aushadh", "doctor", "dard", "औषध", "डॉक्टर"]):
+            return "तुमच्या तब्येतीची पूर्ण काळजी घ्या. औषध वेळेवर घ्या आणि थोडा आराम करा, मी तुमच्यासोबत आहे."
+        return "तुमचे बोलणे ऐकून खूप छान वाटले. मी इथेच ऐकत आहे, आरामात सांगा."
+
+    if resolved_lang == "en-IN":
+        if not txt or txt in {"start", "open", "init"}:
+            return f"Hello {resolved_honorific}, I am Oldy Buddy. How are you feeling today?"
+        if any(w in txt for w in ["hello", "hi", "namaste", "how are you"]):
+            if not is_ongoing:
+                return f"Hello {resolved_honorific}, I am Oldy Buddy. How are you feeling today?"
+            return f"I am doing well, {resolved_honorific}. Please tell me how I can help you today."
+        return f"Thank you for sharing with me, {resolved_honorific}. I am right here listening to you."
 
     not_alone = "बिल्कुल अकेली नहीं हैं" if is_fem else "बिल्कुल अकेले नहीं हैं"
     walk_tense = "घूमने गई थीं" if is_fem else "घूमने गए थे"
@@ -1100,15 +1236,25 @@ async def converse_companion(req: ConverseRequest, db: AsyncSession = Depends(ge
     is_initial_greeting_turn = (not session_state["greeted"]) and (txt_lower in {"hello", "hi", "namaste"})
 
     if is_session_start_cmd or is_initial_greeting_turn:
-        greeting = DEFAULT_COMPANION_GREETING if resolved_gender == "female" else "Hello Sir, main Oldy Buddy hoon. Aap kaise hain?"
+        if resolved_lang == "mr-IN":
+            greeting = "नमस्कार, मी Oldy Buddy आहे. तुम्ही कशा आहात?" if resolved_gender == "female" else "नमस्कार, मी Oldy Buddy आहे. तुम्ही कसे आहात?"
+        elif resolved_lang == "en-IN":
+            greeting = f"Hello {honorific}, I am Oldy Buddy. How are you feeling today?"
+        else:
+            greeting = DEFAULT_COMPANION_GREETING if resolved_gender == "female" else "Hello Sir, main Oldy Buddy hoon. Aap kaise hain?"
         if is_session_start_cmd and session_state["greeted"] and session_state["history"]:
             # Already greeted in this session; avoid repeating intro on accidental re-init
-            greeting = f"Ji {honorific}, main yahin hoon. Bataiye, kya madad karoon?"
+            if resolved_lang == "mr-IN":
+                greeting = "मी इथेच आहे. सांगा, काय मदत करू?"
+            elif resolved_lang == "en-IN":
+                greeting = f"Yes {honorific}, I am right here. How may I help you?"
+            else:
+                greeting = f"Ji {honorific}, main yahin hoon. Bataiye, kya madad karoon?"
         else:
             session_state["greeted"] = True
             session_state["history"].append({"role": "assistant", "content": greeting})
 
-        audio_b64 = await _synthesize_companion_audio(greeting, sarvam_key, req.language or "hi-IN")
+        audio_b64 = await _synthesize_companion_audio(greeting, sarvam_key, resolved_lang)
         return ConverseResponse(
             reply_text=greeting,
             audio_base64=audio_b64,
@@ -1205,6 +1351,7 @@ async def converse_companion(req: ConverseRequest, db: AsyncSession = Depends(ge
             honorific=honorific,
             gender=resolved_gender,
             is_ongoing=session_state["greeted"],
+            language=resolved_lang,
         )
     reply_text = _sanitize_reply_no_personal_name(reply_text, honorific=honorific)
 
@@ -1248,11 +1395,12 @@ async def converse_companion_audio(req: ConverseAudioRequest, db: AsyncSession =
             print(f"STT error: {e}")
 
     if not transcribed_text:
-        unclear_reply = (
-            "Sorry, I could not hear you clearly. Could you please speak once more?"
-            if resolved_lang == "en-IN"
-            else "Sorry मैम, मुझे आपकी आवाज़ साफ़ नहीं सुनाई दी। प्लीज़ एक बार फिर बोलेंगी?"
-        )
+        if resolved_lang == "en-IN":
+            unclear_reply = "Sorry, I could not hear you clearly. Could you please speak once more?"
+        elif resolved_lang == "mr-IN":
+            unclear_reply = "माफ करा, मला तुमचा आवाज स्पष्ट ऐकू आला नाही. कृपया पुन्हा एकदा बोलाल का?"
+        else:
+            unclear_reply = "Sorry मैम, मुझे आपकी आवाज़ साफ़ नहीं सुनाई दी। प्लीज़ एक बार फिर बोलेंगी?"
         audio_b64 = await _synthesize_companion_audio(unclear_reply, sarvam_key, resolved_lang)
         return ConverseResponse(
             reply_text=unclear_reply,
