@@ -449,7 +449,7 @@ async def process_ai_conversation(
     elif "medicine" in prompt_lower or "reminder" in prompt_lower or "dawa" in prompt_lower:
         reply = "I have checked your reminders. Don't forget to take your prescribed medicine on time! Please rest and drink warm water."
     elif "hello" in prompt_lower or "hi" in prompt_lower or "namaste" in prompt_lower:
-        reply = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise ho?"
+        reply = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise hain? Kripaya bataiye, main aapki kya madad karoon?"
     else:
         reply = f"I hear you! You said: '{req.prompt}'. I'm right here with you, listening with all my heart."
 

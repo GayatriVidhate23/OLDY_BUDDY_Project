@@ -27,7 +27,7 @@ class VoiceSession:
             await self.db.commit()
             await self.db.refresh(self.call_record)
 
-        await self.say("Hello Ma'am, main Oldy Buddy hoon. Aap kaise ho?")
+        await self.say("Hello Ma'am, main Oldy Buddy hoon. Aap kaise hain?")
         
         try:
             while True:

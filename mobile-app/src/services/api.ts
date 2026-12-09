@@ -4,18 +4,24 @@ import * as Device from 'expo-device';
 import { storage } from './storage';
 
 let customApiUrl: string | null = null;
+let customApiUrlLoaded = false;
 
-// Initialize custom URL asynchronously on start
-(async () => {
+async function ensureCustomApiUrlLoaded(): Promise<void> {
+  if (customApiUrlLoaded) return;
   try {
     const saved = await storage.getItem('custom_api_url');
     if (saved && saved.trim()) {
       customApiUrl = saved.trim().replace(/\/+$/, '');
     }
   } catch {}
-})();
+  customApiUrlLoaded = true;
+}
+
+// Initialize custom URL asynchronously on start
+ensureCustomApiUrlLoaded();
 
 export async function setCustomApiUrl(url: string | null): Promise<void> {
+  customApiUrlLoaded = true;
   if (url && url.trim().length > 0) {
     customApiUrl = url.trim().replace(/\/+$/, '');
     await storage.setItem('custom_api_url', customApiUrl);
@@ -23,6 +29,10 @@ export async function setCustomApiUrl(url: string | null): Promise<void> {
     customApiUrl = null;
     await storage.deleteItem('custom_api_url');
   }
+}
+
+function isLocalPrivateUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(url);
 }
 
 export const getApiUrl = (): string => {
@@ -40,15 +50,13 @@ export const getApiUrl = (): string => {
     return 'http://localhost:8000';
   }
 
-  // 2. Explicit override via EXPO_PUBLIC_API_URL if provided
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    const envUrl = process.env.EXPO_PUBLIC_API_URL.trim();
-    if (envUrl && !envUrl.includes('10.0.2.2')) {
-      return envUrl;
-    }
+  // 2. If EXPO_PUBLIC_API_URL is a deployed remote HTTPS/public URL, prefer it
+  const envUrl = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+  if (envUrl && !envUrl.includes('10.0.2.2') && !isLocalPrivateUrl(envUrl)) {
+    return envUrl;
   }
 
-  // 3. Dynamic Metro host extraction for physical phones running Expo Go
+  // 3. Dynamic Metro host extraction for physical phones running Expo Go (survives Wi-Fi IP changes)
   const debuggerHost =
     Constants.expoConfig?.hostUri ||
     (Constants as any).manifest2?.extra?.expoClient?.hostUri ||
@@ -61,13 +69,18 @@ export const getApiUrl = (): string => {
     }
   }
 
-  // 4. If on Android emulator
+  // 4. Local EXPO_PUBLIC_API_URL fallback (e.g. standalone dev APK on known LAN IP)
+  if (envUrl && !envUrl.includes('10.0.2.2')) {
+    return envUrl;
+  }
+
+  // 5. If on Android emulator
   if (Platform.OS === 'android' && !Device.isDevice) {
     return 'http://10.0.2.2:8000';
   }
 
-  // 5. Fallback LAN IP for physical device
-  return 'http://192.168.1.9:8000';
+  // 6. Fallback LAN IP for physical device
+  return 'http://192.168.1.45:8000';
 };
 
 
@@ -123,6 +136,7 @@ async function refreshAccessToken(): Promise<string | null> {
 }
 
 export async function fetchApi(endpoint: string, options: RequestInit = {}, isRetry = false): Promise<any> {
+  await ensureCustomApiUrlLoaded();
   const token = await storage.getItem('access_token');
 
   const headers: Record<string, string> = {

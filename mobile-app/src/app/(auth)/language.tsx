@@ -7,13 +7,13 @@ import { useTranslation } from '../../i18n';
 import { useAuth } from '../../store/auth';
 import { fetchApi } from '../../services/api';
 
-type SupportedLang = 'mr' | 'hi' | 'en';
+type SupportedLang = 'hi' | 'en';
 
 export default function LanguageScreen() {
   const { setLang } = useTranslation();
   const { signIn } = useAuth();
   const router = useRouter();
-  const [selectedLang, setSelectedLang] = useState<SupportedLang>('mr');
+  const [selectedLang, setSelectedLang] = useState<SupportedLang>('hi');
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -86,7 +86,7 @@ export default function LanguageScreen() {
             <Text style={styles.pillText}>Oldy Buddy</Text>
           </View>
           <Text style={styles.welcomeText} numberOfLines={1}>
-            Welcome! स्वागत आ...
+            Welcome! नमस्ते!
           </Text>
         </View>
 
@@ -101,7 +101,7 @@ export default function LanguageScreen() {
           </View>
           <View style={styles.audioTextCol}>
             <Text style={styles.audioTitle}>Tap to Listen</Text>
-            <Text style={styles.audioSub}>ऐकण्यासाठी येथे दाबा / सुनकर चुनें</Text>
+            <Text style={styles.audioSub}>सुनकर अपनी भाषा चुनें / Listen and choose</Text>
           </View>
           <View style={styles.audioPlayBtn}>
             <Text style={styles.playIcon}>{isPlayingAudio ? '⏸️' : '▶'}</Text>
@@ -112,54 +112,14 @@ export default function LanguageScreen() {
       {/* Main Heading */}
       <View style={styles.headingSection}>
         <Text style={styles.mainTitle}>Choose Language</Text>
-        <Text style={styles.regionalTitle}>भाषा निवडा / भाषा चुनें</Text>
+        <Text style={styles.regionalTitle}>भाषा चुनें / English or Hindi</Text>
         <Text style={styles.helperText}>
-          Buddy will talk and listen in your preferred language.
+          Buddy will talk and listen in Hindi or English only.
         </Text>
       </View>
 
-      {/* Language Options List */}
+      {/* Language Options List (Hindi & English only) */}
       <View style={styles.languageList}>
-        {/* Marathi */}
-        <TouchableOpacity
-          style={[
-            styles.langCard,
-            selectedLang === 'mr' ? styles.langCardSelected : styles.langCardUnselected
-          ]}
-          onPress={() => setSelectedLang('mr')}
-          activeOpacity={0.85}
-        >
-          <View style={[
-            styles.badgeCircle, 
-            selectedLang === 'mr' ? styles.badgeSelected : styles.badgeUnselected
-          ]}>
-            <Text style={[
-              styles.badgeText, 
-              selectedLang === 'mr' && styles.badgeTextSelected
-            ]}>म</Text>
-          </View>
-
-          <View style={styles.langTextCol}>
-            <Text style={[
-              styles.langName, 
-              selectedLang === 'mr' && styles.textWhite
-            ]}>मराठी</Text>
-            <Text style={[
-              styles.langGreeting, 
-              selectedLang === 'mr' ? styles.textWhiteMuted : styles.textDarkMuted
-            ]}>नमस्कार! मी बडी.</Text>
-          </View>
-
-          <View style={[
-            styles.radioCircle,
-            selectedLang === 'mr' ? styles.radioSelected : styles.radioUnselected
-          ]}>
-            {selectedLang === 'mr' ? (
-              <Text style={styles.checkIcon}>✓</Text>
-            ) : null}
-          </View>
-        </TouchableOpacity>
-
         {/* Hindi */}
         <TouchableOpacity
           style={[
@@ -259,7 +219,7 @@ export default function LanguageScreen() {
         <View style={styles.voiceTextCol}>
           <Text style={styles.voiceBtnTitle}>Sign in with Voice</Text>
           <Text style={styles.voiceBtnSub}>
-            फक्त म्हणा "हॅलो बडी" / Just say "Hello Buddy"
+            बस कहें "हैलो बड्डी" / Just say "Hello Buddy"
           </Text>
         </View>
       </TouchableOpacity>
@@ -270,7 +230,7 @@ export default function LanguageScreen() {
         onPress={handleContinue}
         activeOpacity={0.85}
       >
-        <Text style={styles.continueText}>पुढे जा / Continue</Text>
+        <Text style={styles.continueText}>आगे बढ़ें / Continue</Text>
         <Text style={styles.arrowIcon}>➔</Text>
       </TouchableOpacity>
 
@@ -283,7 +243,7 @@ export default function LanguageScreen() {
         <Text style={styles.caregiverIcon}>👥</Text>
         <View style={styles.caregiverTextCol}>
           <Text style={styles.caregiverTitle}>Family Caregiver?</Text>
-          <Text style={styles.caregiverSub}>पालक किंवा कुटुंब Sign in here</Text>
+          <Text style={styles.caregiverSub}>परिवार / केयरगिवर Sign in here</Text>
         </View>
         <Text style={styles.chevronIcon}>›</Text>
       </TouchableOpacity>

@@ -2,6 +2,14 @@ import { useState, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Platform, Modal, Linking, Alert as RNAlert } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
+import {
+  createAudioPlayer,
+  setAudioModeAsync,
+  useAudioRecorder,
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+} from 'expo-audio';
+import { File, Paths } from 'expo-file-system';
 import { theme } from '../../theme';
 import { useAuth } from '../../store/auth';
 import { fetchApi } from '../../services/api';
@@ -25,14 +33,10 @@ export default function TalkToBuddyScreen() {
   const params = useLocalSearchParams<{ prompt?: string }>();
   const { user } = useAuth();
   const elderId = user?.id || 1;
-  const rawElderName = user?.full_name?.split(' ')[0] || 'Sunita';
-  const elderName = rawElderName.endsWith('ji') ? rawElderName : `${rawElderName} ji`;
-
-  // Strict Elder Gender Resolution (never swap genders or call female elder grandfather)
-  const elderGender = (user as any)?.gender || (elderName.toLowerCase().includes('sunita') ? 'female' : 'female');
+  const elderGender = (user as any)?.gender || 'female';
   const isFemale = elderGender === 'female';
 
-  const initialGreeting = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise ho?";
+  const initialGreeting = "Hello Ma'am, main Oldy Buddy hoon. Aap kaise hain?";
 
   const [buddyState, setBuddyState] = useState<BuddyState>('IDLE');
   const [question, setQuestion] = useState('Buddy, aaj aap kaise hain? (How are you?)');
@@ -56,6 +60,7 @@ export default function TalkToBuddyScreen() {
   const sessionId = useRef(`buddy_${elderId}_${Date.now()}`).current;
   const recognitionRef = useRef<any>(null);
   const currentSoundRef = useRef<any>(null);
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   // Initialize Web Speech Recognition if available in browser
   useEffect(() => {
@@ -90,8 +95,13 @@ export default function TalkToBuddyScreen() {
 
   const stopVoice = async () => {
     try {
-      if (currentSoundRef.current && typeof currentSoundRef.current.pause === 'function') {
-        currentSoundRef.current.pause();
+      if (currentSoundRef.current) {
+        if (typeof currentSoundRef.current.pause === 'function') {
+          currentSoundRef.current.pause();
+        }
+        if (typeof currentSoundRef.current.remove === 'function') {
+          currentSoundRef.current.remove();
+        }
         currentSoundRef.current = null;
       }
     } catch (e) {}
@@ -115,16 +125,18 @@ export default function TalkToBuddyScreen() {
       setAudioBlocked(false);
 
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        const audio = new (window as any).Audio(`data:audio/mp3;base64,${base64Audio}`);
+        const mime = base64Audio.startsWith('UklGR') ? 'audio/wav' : 'audio/mp3';
+        const audio = new (window as any).Audio(`data:${mime};base64,${base64Audio}`);
+        audio.playbackRate = 0.96;
         currentSoundRef.current = audio;
         audio.onended = () => {
           setIsSpeakingAudio(false);
-          setBuddyState('LISTENING');
+          setBuddyState('IDLE');
           if (onDone) onDone();
         };
         audio.onerror = () => {
           setIsSpeakingAudio(false);
-          setBuddyState('LISTENING');
+          setBuddyState('IDLE');
           if (onDone) onDone();
         };
         const playPromise = audio.play();
@@ -137,14 +149,39 @@ export default function TalkToBuddyScreen() {
           });
         }
       } else {
-        setIsSpeakingAudio(false);
-        setBuddyState('LISTENING');
-        if (onDone) onDone();
+        const ext = base64Audio.startsWith('UklGR') ? 'wav' : 'mp3';
+        const audioFile = new File(Paths.cache, `buddy_reply_${Date.now()}.${ext}`);
+        await audioFile.write(base64Audio, { encoding: 'base64' });
+
+        await setAudioModeAsync({
+          playsInSilentMode: true,
+          allowsRecording: false,
+        });
+
+        const player = createAudioPlayer({ uri: audioFile.uri });
+        player.playbackRate = 0.96;
+        currentSoundRef.current = player;
+
+        const sub = player.addListener('playbackStatusUpdate', (status) => {
+          if (status.didJustFinish) {
+            try {
+              sub.remove();
+              player.remove();
+            } catch {}
+            if (currentSoundRef.current === player) {
+              currentSoundRef.current = null;
+            }
+            setIsSpeakingAudio(false);
+            setBuddyState('IDLE');
+            if (onDone) onDone();
+          }
+        });
+        player.play();
       }
     } catch (err) {
       console.log('Error playing audio', err);
       setIsSpeakingAudio(false);
-      setBuddyState('LISTENING');
+      setBuddyState('IDLE');
       if (onDone) onDone();
     }
   };
@@ -152,29 +189,29 @@ export default function TalkToBuddyScreen() {
   const speakText = (text: string, base64Audio?: string | null, onFinished?: () => void) => {
     setAudioBlocked(false);
 
-    // 1. If web and base64 audio is present, use browser audio
-    if (base64Audio && Platform.OS === 'web') {
+    // 1. Play natural Sarvam cloned voice audio on Web, Android, and iOS whenever available
+    if (base64Audio) {
       playHumanAudio(base64Audio, onFinished);
       return;
     }
 
-    // 2. High-quality humanized, natural TTS via expo-speech
+    // 2. Offline / error fallback via gentle expo-speech
     setIsSpeakingAudio(true);
     setBuddyState('SPEAKING');
     try {
       Speech.stop();
       Speech.speak(text, {
-        language: language === 'hi-IN' ? 'hi-IN' : 'en-US',
-        rate: 0.95, // Natural human conversational pacing
-        pitch: 1.0,  // Natural human vocal pitch
+        language: language === 'hi-IN' ? 'hi-IN' : 'en-IN',
+        rate: 0.88,
+        pitch: 1.0,
         onDone: () => {
           setIsSpeakingAudio(false);
-          setBuddyState('LISTENING');
+          setBuddyState('IDLE');
           if (onFinished) onFinished();
         },
         onError: () => {
           setIsSpeakingAudio(false);
-          setBuddyState('LISTENING');
+          setBuddyState('IDLE');
         },
       });
     } catch (e) {
@@ -182,7 +219,7 @@ export default function TalkToBuddyScreen() {
         try {
           window.speechSynthesis.cancel();
           const utterance = new SpeechSynthesisUtterance(text);
-          utterance.rate = 0.95;
+          utterance.rate = 0.90;
           utterance.pitch = 1.0;
           utterance.lang = language === 'hi-IN' ? 'hi-IN' : 'en-IN';
 
@@ -192,32 +229,39 @@ export default function TalkToBuddyScreen() {
           };
           utterance.onend = () => {
             setIsSpeakingAudio(false);
-            setBuddyState('LISTENING');
+            setBuddyState('IDLE');
             if (onFinished) onFinished();
           };
           utterance.onerror = () => {
             setIsSpeakingAudio(false);
-            setBuddyState('LISTENING');
+            setBuddyState('IDLE');
           };
           window.speechSynthesis.speak(utterance);
         } catch (synthErr) {
           setAudioBlocked(true);
           setIsSpeakingAudio(false);
-          setBuddyState('LISTENING');
+          setBuddyState('IDLE');
         }
       } else {
         setIsSpeakingAudio(false);
-        setBuddyState('LISTENING');
+        setBuddyState('IDLE');
       }
     }
   };
 
-  // Direct Talk on Open: AUTOMATICALLY STARTS GENTLE GREETING FIRST WHEN USER OPENS THE AI TALK SYSTEM
+  // Do NOT auto-play voice when screen opens; user starts voice manually via Tap Speak or Replay
   useEffect(() => {
-    let isMounted = true;
+    return () => {
+      stopVoice();
+    };
+  }, []);
 
-    // Fetch backend greeting once (fallback to local greeting only if offline/unavailable)
-    const startInstantVoiceGreeting = async () => {
+  const handleReplayAudio = async () => {
+    if (lastAudioBase64) {
+      speakText(reply, lastAudioBase64);
+      return;
+    }
+    if (reply === initialGreeting) {
       try {
         const data = await fetchApi('/v1/converse', {
           method: 'POST',
@@ -229,39 +273,16 @@ export default function TalkToBuddyScreen() {
             language: language,
           }),
         });
-
-        if (!isMounted) return;
-
         const greetingText = data?.reply_text || initialGreeting;
         const greetingAudio = data?.audio_base64 || null;
         setReply(greetingText);
         setLastAudioBase64(greetingAudio);
-
-        speakText(greetingText, greetingAudio, () => {
-          if (recognitionRef.current) {
-            try {
-              recognitionRef.current.start();
-            } catch (e) {}
-          }
-        });
-      } catch (e) {
-        if (!isMounted) return;
-        console.log('Greeting fetch notice:', e);
-        setReply(initialGreeting);
-        speakText(initialGreeting);
-      }
-    };
-
-    const timer = setTimeout(() => {
-      startInstantVoiceGreeting();
-    }, 100);
-
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-      stopVoice();
-    };
-  }, []);
+        speakText(greetingText, greetingAudio);
+        return;
+      } catch {}
+    }
+    speakText(reply);
+  };
 
   // Handle passed search params (e.g. from Home quick prompts)
   useEffect(() => {
@@ -270,14 +291,67 @@ export default function TalkToBuddyScreen() {
     }
   }, [params?.prompt]);
 
-  const handleMicTap = () => {
+  const sendRecordedAudio = async (audioUri: string) => {
+    setBuddyState('THINKING');
+    setQuestion('🎙️ Processing your voice...');
+    try {
+      const audioFile = new File(audioUri);
+      const audioB64 = await audioFile.base64();
+      if (!audioB64) {
+        setBuddyState('IDLE');
+        setErrorMsg('No audio captured from phone microphone. Please try speaking again.');
+        return;
+      }
+
+      const resp = await fetchApi('/v1/converse-audio', {
+        method: 'POST',
+        body: JSON.stringify({
+          session_id: sessionId,
+          audio_base64: audioB64,
+          elder_id: elderId,
+          gender: elderGender,
+          language: language,
+        }),
+      });
+
+      const spokenTranscript = (resp?.transcript || '').trim();
+      setQuestion(spokenTranscript || '🎤 Voice message');
+      const buddyReply = resp?.reply_text || "Main hamesha aapke saath hoon!";
+      setReply(buddyReply);
+      setLastAudioBase64(resp?.audio_base64 || null);
+
+      const emergencyKeywords = [
+        'fell down', 'fall', 'help', 'bachao', 'madad', 'chest pain', 'heart', 'breathe', 'saans',
+        'gir gaya', 'gir gayi', 'dard', 'pain', 'ambulance', 'police', 'doctor', 'hospital',
+        'emergency', 'sos', 'chot', 'khoon', 'chakkar', 'dizzy'
+      ];
+      const isEmergMatch = spokenTranscript
+        ? emergencyKeywords.some(w => spokenTranscript.toLowerCase().includes(w))
+        : false;
+
+      if (resp?.intent === 'sos' || resp?.sos_action || isEmergMatch) {
+        triggerDirectSOS(resp?.sos_action, spokenTranscript || 'I need urgent help');
+      } else {
+        speakText(buddyReply, resp?.audio_base64);
+      }
+    } catch (e: any) {
+      setBuddyState('IDLE');
+      setErrorMsg(e?.message || 'Could not process voice message. Please try again.');
+    }
+  };
+
+  const handleMicTap = async () => {
     setErrorMsg('');
     if (buddyState === 'SPEAKING') {
-      stopVoice();
+      await stopVoice();
+      setBuddyState('IDLE');
+      return;
+    }
+    if (buddyState === 'THINKING') {
       return;
     }
 
-    if (recognitionRef.current) {
+    if (Platform.OS === 'web' && recognitionRef.current) {
       if (buddyState === 'IDLE') {
         setBuddyState('LISTENING');
         try {
@@ -285,6 +359,7 @@ export default function TalkToBuddyScreen() {
           recognitionRef.current.start();
         } catch (e) {
           console.log('Recognition start error', e);
+          setBuddyState('IDLE');
         }
       } else {
         setBuddyState('IDLE');
@@ -292,9 +367,45 @@ export default function TalkToBuddyScreen() {
           recognitionRef.current.stop();
         } catch (e) {}
       }
-    } else {
-      // Fallback: prompt user
-      handleUserSpeechReceived("Hello Oldy Buddy, please tell me how you can help me today.");
+      return;
+    }
+
+    // Native phone microphone recording via expo-audio -> /v1/converse-audio
+    if (buddyState === 'LISTENING') {
+      try {
+        await audioRecorder.stop();
+        await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+        const recordedUri = audioRecorder.uri;
+        if (!recordedUri) {
+          setBuddyState('IDLE');
+          setErrorMsg('Recording URI missing. Please tap Speak again.');
+          return;
+        }
+        await sendRecordedAudio(recordedUri);
+      } catch (e: any) {
+        setBuddyState('IDLE');
+        setErrorMsg(e?.message || 'Failed to finish phone microphone recording.');
+      }
+      return;
+    }
+
+    try {
+      const permission = await requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        setErrorMsg('Please allow Microphone permission in Android settings to speak with Oldy Buddy.');
+        return;
+      }
+      await stopVoice();
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
+      setBuddyState('LISTENING');
+    } catch (e: any) {
+      setBuddyState('IDLE');
+      setErrorMsg(e?.message || 'Could not access phone microphone.');
     }
   };
 
@@ -407,13 +518,7 @@ export default function TalkToBuddyScreen() {
       if (resp?.intent === 'sos' || resp?.sos_action || isEmergMatch) {
         triggerDirectSOS(resp?.sos_action, promptText);
       } else {
-        speakText(buddyReply, resp.audio_base64, () => {
-          if (recognitionRef.current) {
-            try {
-              recognitionRef.current.start();
-            } catch (e) {}
-          }
-        });
+        speakText(buddyReply, resp.audio_base64);
       }
 
     } catch (e: any) {
@@ -475,7 +580,7 @@ export default function TalkToBuddyScreen() {
             style={styles.langBtn} 
             onPress={() => setLanguage(l => l === 'hi-IN' ? 'en-IN' : 'hi-IN')}
           >
-            <Text style={styles.langBtnText}>{language === 'hi-IN' ? '🇮🇳 Hindi' : '🇬🇧 Eng'}</Text>
+            <Text style={styles.langBtnText}>{language === 'hi-IN' ? '🇮🇳 Hindi' : '🇮🇳 Eng'}</Text>
           </TouchableOpacity>
         </View>
 
@@ -484,11 +589,11 @@ export default function TalkToBuddyScreen() {
           <View style={[styles.orangePulseDot, isSpeakingAudio && styles.greenPulseDot]} />
           <Text style={styles.voiceStatusText}>
             {isSpeakingAudio 
-              ? "🔊 Oldy Buddy bol rahe hain... (Speaking)" 
+              ? "🔊 Oldy Buddy bol rahi hain... (Speaking)" 
               : buddyState === 'LISTENING' 
               ? "🎙️ Listening... (Boliye Ma'am)" 
               : buddyState === 'THINKING' 
-              ? "✨ Soch rahe hain... (Thinking)" 
+              ? "✨ Soch rahi hain... (Thinking)" 
               : "🟢 Oldy Buddy ready"}
           </Text>
         </View>
@@ -499,7 +604,7 @@ export default function TalkToBuddyScreen() {
             style={styles.audioBlockedBanner}
             onPress={() => {
               setAudioBlocked(false);
-              speakText(reply, lastAudioBase64);
+              handleReplayAudio();
             }}
             activeOpacity={0.8}
           >
@@ -529,7 +634,7 @@ export default function TalkToBuddyScreen() {
               </View>
               <TouchableOpacity 
                 style={styles.replayBtn}
-                onPress={() => speakText(reply, lastAudioBase64)}
+                onPress={handleReplayAudio}
                 activeOpacity={0.8}
               >
                 <Text style={styles.replayIcon}>🔄 Replay</Text>
@@ -620,7 +725,11 @@ export default function TalkToBuddyScreen() {
                 {buddyState === 'LISTENING' ? '⏹️' : '🎙️'}
               </Text>
               <Text style={styles.tapSpeakText}>
-                {buddyState === 'LISTENING' ? 'Stop Listening' : 'Tap Speak'}
+                {buddyState === 'LISTENING'
+                  ? 'Stop & Send'
+                  : buddyState === 'THINKING'
+                  ? 'Thinking...'
+                  : 'Tap Speak'}
               </Text>
             </View>
           </TouchableOpacity>

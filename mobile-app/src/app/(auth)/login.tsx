@@ -109,7 +109,7 @@ export default function LoginScreen() {
           </View>
         </View>
         <Text style={styles.headerTitle}>Family Caregiver Portal</Text>
-        <Text style={styles.headerSub}>पालक किंवा कुटुंब लॉगिन</Text>
+        <Text style={styles.headerSub}>परिवार / केयरगिवर लॉगिन</Text>
       </View>
 
       {/* Tabs */}

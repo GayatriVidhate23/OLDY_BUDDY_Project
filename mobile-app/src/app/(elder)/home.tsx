@@ -27,9 +27,9 @@ export default function ElderHomeScreen() {
   const dayOfWeek = currentTime.toLocaleDateString('en-US', { weekday: 'long' });
   const monthDay = currentTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-  // Display user's name or friendly default
-  const rawName = user?.full_name?.split(' ')[0] || 'Sunita';
-  const displayName = rawName.endsWith('ji') ? rawName : `${rawName} ji`;
+  // Display polite honorific instead of hardcoded personal name
+  const rawName = user?.full_name?.split(' ')[0] || '';
+  const displayName = !rawName || rawName.toLowerCase() === 'sunita' ? "Ma'am" : (rawName.endsWith('ji') ? rawName : `${rawName} ji`);
 
   return (
     <View style={styles.screen}>

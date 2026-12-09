@@ -9,11 +9,11 @@ from app.models import Message, Activity, VoiceCall, User, UserRelationship
 logger = logging.getLogger(__name__)
 
 CHECKIN_MESSAGES = [
-    "Namaste! Main aapka pyara Oldy Buddy hoon. Bas aise hi check karne ke liye message kiya ki aap bilkul theek hain na? ❤️",
-    "Hello ji! Hope aapka din sukoon bhara guzar raha hai. Paani piya aapne? Bas dekh raha tha ki sab kushal-mangal hai na!",
-    "Namaste! Oldy Buddy here. Sab theek-thaak chal raha hai na ghar par? Agar dil kare toh mujhse baat karne ke liye Buddy tab kholein!",
-    "Hello ji! Dawaai aur thoda aaram samay par ho gaya na? Bas aapka pyara haal-chaal lene ke liye check-in kiya!",
-    "Namaste! Sham ki walk ka samay hone wala hai. Bas yeh dekhne ke liye pucha ki aap bilkul accha mehsoos kar rahe hain na?",
+    "Hello Ma'am! Main aapka Oldy Buddy hoon. Aasha hai aap bilkul theek aur aaram se hongi. ❤️",
+    "Hello Ma'am! Aasha hai aapka din shanti aur sukoon bhara guzar raha hai. Paani piya aapne? Sab theek hai na!",
+    "Hello Ma'am! Oldy Buddy yahan hai. Sab kushal-mangal hai na ghar par? Jab chahein mujhse baat karne ke liye Buddy tab kholein!",
+    "Hello Ma'am! Dawaai aur thoda aaram samay par ho gaya na? Bas aapka pyara haal-chaal lene ke liye check-in kiya!",
+    "Hello Ma'am! Sham ki walk ka samay hone wala hai. Bas yeh puchhne ke liye message kiya ki aap accha mehsoos kar rahi hain na?",
 ]
 
 async def trigger_proactive_checkin(db: AsyncSession, elder_id: int) -> dict:
